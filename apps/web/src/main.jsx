@@ -34,7 +34,7 @@ import { ChartCardPicker, ChartPicker, ChartSettings } from "./chart-picker";
 import { chartConfigIssue, savedChartOptions, secondaryLabels } from "./chart-data.mjs";
 import { engineLabel, isPostgres } from "./source-engines.mjs";
 import { Transforms } from "./transforms";
-import { Connections } from "./connections";
+import { Connections, DatabaseOnboarding } from "./connections";
 import { Dashboard } from "./dashboard";
 import { ModelsDialog } from "./models";
 import { AiGovernance } from "./ai-governance";
@@ -172,6 +172,8 @@ function SessionGate() {
 function WorkspaceMode(props) {
   const { t, errorText } = useWorkspaceLanguage();
   const [mode, setMode] = useState(undefined);
+  const [onboardingMode, setOnboardingMode] = useState(null);
+  const [onboardingSource, setOnboardingSource] = useState(null);
   const [preferences, setPreferences] = useState(null);
   const [settingsSection, setSettingsSection] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -201,19 +203,30 @@ function WorkspaceMode(props) {
     };
   }, [preferences]);
 
-  async function choose(next) {
+  async function choose(next, source = null) {
     setBusy(true);
     setError("");
-    try { setMode((await request("ui-mode", { mode: next })).mode); }
+    try {
+      const { mode: savedMode } = await request("ui-mode", { mode: next });
+      setOnboardingSource(source);
+      setMode(savedMode);
+    }
     catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
 
   if (mode === undefined) return <main className="sign-in"><p role={error ? "alert" : "status"}>{error ? errorText(error) : t("Loading your workspace…")}</p></main>;
-  if (mode === null) return <WorkspaceIntro onChoose={choose} busy={busy} error={error} />;
+  if (mode === null && onboardingMode) return <DatabaseOnboarding mode={onboardingMode} request={request}
+    busy={busy} error={error} onContinue={source => choose(onboardingMode, source)}
+    onBack={() => { setError(""); setOnboardingMode(null); }} />;
+  if (mode === null) return <WorkspaceIntro onChoose={next => {
+    if (props.user.role === "admin") setOnboardingMode(next);
+    else void choose(next);
+  }} busy={busy} error={error} />;
   const timeZone = preferences.timeZone === "workspace" ? preferences.workspaceTimeZone : preferences.timeZone;
   return <WorkspaceTimeZone.Provider value={timeZone}>
-    <App key={mode} {...props} mode={mode} onSwitchMode={() => choose(mode === "simple" ? "advanced" : "simple")}
+    <App key={mode} {...props} mode={mode} initialSource={onboardingSource}
+      onSwitchMode={() => choose(mode === "simple" ? "advanced" : "simple")}
       modeBusy={busy} modeError={error} workspaceName={preferences.workspaceName} onAccountSettings={setSettingsSection} />
     {settingsSection && <AccountSettings key={settingsSection} section={settingsSection} user={props.user}
       preferences={preferences} request={request} onClose={() => setSettingsSection(null)}
@@ -230,7 +243,7 @@ function dashboardLink(collectionId) {
   return url.href;
 }
 
-function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeError, workspaceName, onAccountSettings }) {
+function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, modeBusy, modeError, workspaceName, onAccountSettings }) {
   const { t, errorText } = useWorkspaceLanguage();
   const simple = mode === "simple";
   const [page, setPage] = useState("Dashboard");
@@ -253,7 +266,7 @@ function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeE
   const activeCollection = workspace.collections.find(collection => String(collection.id) === collectionId);
   const canAddChart = Boolean(activeCollection && !activeCollection.privateUpload && workspace.sources.length);
   const collectionQuestions = workspace.questions.filter(question => question.collectionId === activeCollection?.id);
-  const [sourceId, setSourceId] = useState("");
+  const [sourceId, setSourceId] = useState(() => initialSource ? String(initialSource.id) : "");
   const [tables, setTables] = useState([]);
   const selectedSource = workspace.sources.find(source => String(source.id) === sourceId);
   const catalogVersion = selectedSource?.catalogVersion;
@@ -295,7 +308,7 @@ function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeE
   const [parameterFilters, setParameterFilters] = useState({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState(() => initialSource ? t("Connected to {name}.", { name: initialSource.name }) : "");
 
   function changeSql(value) {
     setSql(value);

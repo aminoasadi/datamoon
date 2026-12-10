@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useWorkspaceLanguage } from "./workspace-language";
+import { LanguageButton, useWorkspaceLanguage } from "./workspace-language";
 import { Database, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/base/buttons/button";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
@@ -13,9 +13,18 @@ import { engines, engineLabel } from "./source-engines.mjs";
 const emptyConnection = { engine: "postgres", name: "", host: "127.0.0.1", port: "5432", database: "", user: "", password: "", ssl: true, restricted: false };
 const fields = [["name", "Connection name"], ["host", "Host"], ["port", "Port"], ["database", "Database"], ["user", "Username"]];
 
-function ConnectionFields({ connection, setConnection, disabled, editing, replacePassword, setReplacePassword }) {
+function ConnectionFields({ connection, setConnection, disabled, editing, replacePassword, setReplacePassword, onboarding }) {
   const { t } = useWorkspaceLanguage();
   const change = field => value => setConnection(current => ({ ...current, [field]: value }));
+  const securityOptions = <>
+    {connection.engine === "postgres" && <Checkbox isSelected={Boolean(connection.restricted)} onChange={change("restricted")} isDisabled={disabled}>
+      {t("Use a scoped PostgreSQL role for row and column access")}
+    </Checkbox>}
+    {connection.restricted && <p className="text-caption-1-regular text-text-secondary">
+      {t("Define row policies and column grants in PostgreSQL. Assign this connection only to the intended groups.")}
+    </p>}
+    <Checkbox isSelected={connection.ssl} onChange={change("ssl")} isDisabled={disabled}>{t("Verify TLS certificate")}</Checkbox>
+  </>;
   return <>
     <div className="form-grid">
       {editing ? <p className="text-body-medium">{engineLabel(connection.engine)}</p> :
@@ -23,22 +32,74 @@ function ConnectionFields({ connection, setConnection, disabled, editing, replac
           onChange={engine => setConnection(current => ({ ...current, engine, restricted: false, port: engine === "postgres" ? "5432" : "3306" }))} />}
       {fields.map(([field, label]) => <Input key={field} label={t(label)}
         type={field === "port" ? "number" : "text"}
+        inputDir={field === "name" ? "auto" : "ltr"}
+        hint={onboarding && field === "host" ? t("Use the hostname or IP address reachable from the DataMoon server.") : undefined}
         min={field === "port" ? 1 : undefined} max={field === "port" ? 65535 : undefined}
         value={String(connection[field])} onChange={change(field)} isRequired isDisabled={disabled} />)}
-      {(!editing || replacePassword) && <Input label={t("Password")} type="password" autoComplete="new-password"
+      {(!editing || replacePassword) && <Input label={t("Password")} type="password" inputDir="ltr" autoComplete="new-password"
         value={connection.password} onChange={change("password")} isDisabled={disabled} />}
     </div>
     {editing && <Checkbox isSelected={replacePassword} onChange={setReplacePassword} isDisabled={disabled}>
-      Replace saved password
+      {t("Replace saved password")}
     </Checkbox>}
-    {connection.engine === "postgres" && <Checkbox isSelected={Boolean(connection.restricted)} onChange={change("restricted")} isDisabled={disabled}>
-      Use a scoped PostgreSQL role for row and column access
-    </Checkbox>}
-    {connection.restricted && <p className="text-caption-1-regular text-text-secondary">
-      Define row policies and column grants in PostgreSQL. Assign this connection only to the intended groups.
-    </p>}
-    <Checkbox isSelected={connection.ssl} onChange={change("ssl")} isDisabled={disabled}>{t("Verify TLS certificate")}</Checkbox>
+    {onboarding ? <details className="builder-advanced">
+      <summary className="text-body-medium">{t("Connection security")}</summary>
+      <div className="builder-section">{securityOptions}</div>
+    </details> : securityOptions}
   </>;
+}
+
+export function DatabaseOnboarding({ mode, request, onContinue, onBack, busy, error }) {
+  const { t, errorText } = useWorkspaceLanguage();
+  const [connection, setConnection] = useState(() => ({ ...emptyConnection, host: "" }));
+  const [saving, setSaving] = useState(false);
+  const [connectionError, setConnectionError] = useState("");
+  const [source, setSource] = useState(null);
+  const pending = busy || saving;
+
+  async function connect(event) {
+    event.preventDefault();
+    if (pending || source) return;
+    setSaving(true);
+    setConnectionError("");
+    try {
+      const created = await request("sources", { ...connection, port: Number(connection.port) });
+      setSource(created);
+      setConnection(emptyConnection);
+      await onContinue(created);
+    } catch (err) {
+      setConnectionError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <main className="sign-in brand-entry brand-grid">
+    <section className="panel w-full max-w-[720px]" aria-labelledby="database-onboarding-title">
+      <div className="row-between">
+        <img src="/datamoon-logo.svg" width={56} height={56} alt="DataMoon" />
+        <LanguageButton />
+      </div>
+      <h1 id="database-onboarding-title" className="text-title-1-medium">{t("Do you have a database to connect?")}</h1>
+      <p className="text-body-regular text-text-secondary">{t(mode === "simple"
+        ? "Connect your database now, or continue to the dashboard to start with a file."
+        : "Connect your database to use the SQL editor and visual query builder.")}</p>
+      {source ? <>
+        <p role="status" className="notice">{t("Connected to {name}.", { name: source.name })}</p>
+        <Button className="self-start" onClick={() => onContinue(source)} disabled={pending}>{t("Continue to dashboard")}</Button>
+      </> : <form className="flex flex-col gap-4" onSubmit={connect}>
+        <ConnectionFields connection={connection} setConnection={setConnection} disabled={pending} onboarding />
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={pending}>{t(saving ? "Testing connection…" : "Test and connect")}</Button>
+          <Button variant="secondary" disabled={pending} onClick={() => { setConnectionError(""); onContinue(); }}>
+            {t("Continue without a database")}
+          </Button>
+          <Button variant="ghost" disabled={pending} onClick={onBack}>{t("Back to mode selection")}</Button>
+        </div>
+      </form>}
+      {(connectionError || error) && <p role="alert" className="notice">{errorText(connectionError || error)}</p>}
+    </section>
+  </main>;
 }
 
 function DependencyList({ charts }) {
