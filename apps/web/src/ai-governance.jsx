@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from "react";
+import { useWorkspaceLanguage } from "./workspace-language";
 import { Button } from "@/components/base/buttons/button";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Choice } from "./choice";
 import { Input } from "@/components/base/input/input";
 
 function PolicyForm({ account, request }) {
+  const { t, errorText } = useWorkspaceLanguage();
   const [enabled, setEnabled] = useState(account.enabled);
   const [limit, setLimit] = useState(account.dailyLimit === null ? "" : String(account.dailyLimit));
   const [saving, setSaving] = useState(false);
@@ -37,16 +39,17 @@ function PolicyForm({ account, request }) {
       </div>
       <p className="text-body-medium">{account.usedToday} calls today</p>
     </div>
-    <Checkbox isSelected={enabled} onChange={setEnabled} isDisabled={saving}>Allow AI chat</Checkbox>
-    <Input label="Daily OpenRouter call limit" type="number" min={1} max={100000} step={1}
-      placeholder="Unlimited" value={limit} onChange={setLimit} isDisabled={saving} />
-    {error && <p role="alert" className="notice">{error}</p>}
-    {status && <p role="status" className="text-caption-1-regular">{status}</p>}
-    <Button type="submit" size="small" className="self-start" disabled={saving || !valid}>Save policy</Button>
+    <Checkbox isSelected={enabled} onChange={setEnabled} isDisabled={saving}>{t("Allow AI chat")}</Checkbox>
+    <Input label={t("Daily OpenRouter call limit")} type="number" min={1} max={100000} step={1}
+      placeholder={t("Unlimited")} value={limit} onChange={setLimit} isDisabled={saving} />
+    {error && <p role="alert" className="notice">{errorText(error)}</p>}
+    {status && <p role="status" className="text-caption-1-regular">{t(status)}</p>}
+    <Button type="submit" size="small" className="self-start" disabled={saving || !valid}>{t("Save policy")}</Button>
   </form>;
 }
 
 function WorkspacePolicy({ request, collections }) {
+  const { t, errorText } = useWorkspaceLanguage();
   const [policy, setPolicy] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -72,28 +75,29 @@ function WorkspacePolicy({ request, collections }) {
     finally { setBusy(false); }
   }
 
-  return <form className="panel" onSubmit={save} aria-label="Workspace AI policy">
-    <h2 className="text-headline-medium">Workspace AI policy</h2>
+  return <form className="panel" onSubmit={save} aria-label={t("Workspace AI policy")}>
+    <h2 className="text-headline-medium">{t("Workspace AI policy")}</h2>
     {policy ? <>
-      <Checkbox isSelected={policy.enabled} onChange={change("enabled")} isDisabled={busy}>Enable AI for this workspace</Checkbox>
-      <Input label="Default OpenRouter model ID" value={policy.defaultModel} onChange={change("defaultModel")} maxLength={150} isDisabled={busy} />
-      <Checkbox isSelected={policy.allowPersonalModels} onChange={change("allowPersonalModels")} isDisabled={busy}>Allow personal model selection</Checkbox>
-      <Checkbox isSelected={policy.executeQueries} onChange={change("executeQueries")} isDisabled={busy}>Let AI execute queries for answers, charts and dashboards</Checkbox>
-      <Choice label="Collection for suggested prompts" value={String(policy.suggestionsCollectionId ?? 0)}
+      <Checkbox isSelected={policy.enabled} onChange={change("enabled")} isDisabled={busy}>{t("Enable AI for this workspace")}</Checkbox>
+      <Input label={t("Default OpenRouter model ID")} value={policy.defaultModel} onChange={change("defaultModel")} maxLength={150} isDisabled={busy} />
+      <Checkbox isSelected={policy.allowPersonalModels} onChange={change("allowPersonalModels")} isDisabled={busy}>{t("Allow personal model selection")}</Checkbox>
+      <Checkbox isSelected={policy.executeQueries} onChange={change("executeQueries")} isDisabled={busy}>{t("Let AI execute queries for answers, charts and dashboards")}</Checkbox>
+      <Choice label={t("Collection for suggested prompts")} value={String(policy.suggestionsCollectionId ?? 0)}
         onChange={value => change("suggestionsCollectionId")(Number(value) || null)} disabled={busy}
         options={[["0", "No collection"], ...collections.map(collection => [String(collection.id), collection.name])]} />
       <Checkbox isSelected={policy.shareRows} onChange={change("shareRows")} isDisabled={busy}>
         Allow users to share query results with OpenRouter
       </Checkbox>
-      <p className="text-caption-1-regular text-text-secondary">When enabled, users still choose whether to share a sample of rows for a written answer.</p>
-      <Button type="submit" size="small" className="self-start" disabled={busy}>Save workspace policy</Button>
-    </> : !error && <p role="status">Loading workspace policy…</p>}
-    {saved && <p role="status">Workspace policy saved.</p>}
-    {error && <p className="notice" role="alert">{error}</p>}
+      <p className="text-caption-1-regular text-text-secondary">{t("When enabled, users still choose whether to share a sample of rows for a written answer.")}</p>
+      <Button type="submit" size="small" className="self-start" disabled={busy}>{t("Save workspace policy")}</Button>
+    </> : !error && <p role="status">{t("Loading workspace policy…")}</p>}
+    {saved && <p role="status">{t("Workspace policy saved.")}</p>}
+    {error && <p className="notice" role="alert">{errorText(error)}</p>}
   </form>;
 }
 
 export function AiGovernance({ request, collections }) {
+  const { t, errorText } = useWorkspaceLanguage();
   const [accounts, setAccounts] = useState(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -108,8 +112,8 @@ export function AiGovernance({ request, collections }) {
     <p className="text-body-regular text-text-secondary">
       Limits reset at midnight UTC. A written answer may use a second OpenRouter call. Leave a limit empty for unlimited calls.
     </p>
-    {error ? <p role="alert" className="notice">{error}</p>
-      : !accounts ? <p role="status">Loading AI policies…</p>
+    {error ? <p role="alert" className="notice">{errorText(error)}</p>
+      : !accounts ? <p role="status">{t("Loading AI policies…")}</p>
         : accounts.map(account => <PolicyForm key={account.id} account={account} request={request} />)}
   </div>;
 }

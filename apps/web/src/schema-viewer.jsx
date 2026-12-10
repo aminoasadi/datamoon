@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useWorkspaceLanguage } from "./workspace-language";
 import { ArrowRight, Database, Search, Table2 } from "lucide-react";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
@@ -56,6 +57,7 @@ function RelationshipGraph({ table, relationships, onSelect }) {
 }
 
 function TableRelationships({ source, table, request, onSelect, view, setView }) {
+  const { errorText } = useWorkspaceLanguage();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -75,7 +77,7 @@ function TableRelationships({ source, table, request, onSelect, view, setView })
           size="small" aria-pressed={view === key} onClick={() => setView(key)}>{label}</Button>)}
       </div>}
     </div>
-    {error ? <p role="alert" className="notice">{error}</p>
+    {error ? <p role="alert" className="notice">{errorText(error)}</p>
       : !data ? <p role="status">Loading relationships…</p>
         : !data.synced ? <p>Sync source metadata to view relationships.</p>
           : !data.relationships.length ? <p className="text-text-secondary">No visible foreign key relationships.</p>
@@ -102,6 +104,7 @@ function TableRelationships({ source, table, request, onSelect, view, setView })
 }
 
 function TableColumns({ source, table, request, revision }) {
+  const { errorText } = useWorkspaceLanguage();
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -118,7 +121,7 @@ function TableColumns({ source, table, request, revision }) {
       <Table2 size={18} aria-hidden="true" />
       <h2 className="text-headline-medium break-all">{table.schema}.{table.name}</h2>
     </div>
-    {error ? <p role="alert" className="notice">{error}</p> : result === null
+    {error ? <p role="alert" className="notice">{errorText(error)}</p> : result === null
       ? <p role="status">Loading columns…</p>
       : <ChartTable name={`Columns in ${table.schema}.${table.name}`} result={{ columns: ["Column", "Type"],
           rows: result.map(column => ({ Column: column.name, Type: column.type })) }} />}
@@ -126,6 +129,7 @@ function TableColumns({ source, table, request, revision }) {
 }
 
 function SourceSchema({ source, request, refreshWorkspace }) {
+  const { errorText } = useWorkspaceLanguage();
   const [tables, setTables] = useState(null);
   const [selected, setSelected] = useState("");
   const [search, setSearch] = useState("");
@@ -167,7 +171,7 @@ function SourceSchema({ source, request, refreshWorkspace }) {
       </div>
       <MetadataStatus source={source} />
       <Input label="Find a table" leadingIcon={Search} value={search} onChange={setSearch} />
-      {error && <p className="notice" role="alert">{error}</p>}
+      {error && <p className="notice" role="alert">{errorText(error)}</p>}
       {tables === null ? !error && <p role="status">Loading tables…</p> :
         groups.size ? <div className="schema-table-list">
           {[...groups].map(([schema, entries]) => <section key={schema} aria-label={schema} className="flex flex-col gap-1">

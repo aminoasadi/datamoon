@@ -1,5 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, GripHorizontal, MoveDiagonal, Pencil, ChartNoAxesColumn, Layers3, Rows3, SlidersHorizontal } from "lucide-react";
+import { useWorkspaceLanguage } from "./workspace-language";
+import { ArrowDown, ArrowUp, GripHorizontal, MoveDiagonal, Pencil } from "lucide-react";
+import { RiBarChartBoxLine, RiFilter3Line, RiListUnordered, RiStackLine } from "@remixicon/react";
+import { StatCards } from "@/components/application/dashboard/stat-cards";
+import { Skeleton, SkeletonText } from "@/components/base/skeleton/skeleton";
 import { Button } from "@/components/base/buttons/button";
 import { DashboardFilters } from "./linked-filters";
 import { Input } from "@/components/base/input/input";
@@ -51,6 +55,7 @@ function CategoryBinding({ card, form, setForm, onSave, busy }) {
 }
 
 function DrillRows({ selection, request, onClose }) {
+  const { errorText } = useWorkspaceLanguage();
   const [detail, setDetail] = useState(null);
   const [inspecting, setInspecting] = useState(null);
   const [error, setError] = useState("");
@@ -64,7 +69,7 @@ function DrillRows({ selection, request, onClose }) {
   return <Modal isOpen size="xl" onOpenChange={open => { if (!open) onClose(); }}>
     <ModalHeader title={`Underlying rows · ${selection.label}`} description={selection.previousStage ? `${selection.name} · Previous query stage` : selection.name} />
     <ModalBody>
-      {error ? <p role="alert" className="text-body-regular text-text-error-primary">{error}</p> : detail ? <>
+      {error ? <p role="alert" className="text-body-regular text-text-error-primary">{errorText(error)}</p> : detail ? <>
         <p className="text-caption-1-regular text-text-secondary mb-3">{detail.rows.length} rows{detail.truncated ? " shown · result truncated" : ""}</p>
         <ChartTable name="Underlying rows" result={detail} />
       </> : <p role="status" className="text-body-regular">Loading underlying rows…</p>}
@@ -73,8 +78,9 @@ function DrillRows({ selection, request, onClose }) {
   </Modal>;
 }
 
-export function Dashboard({ initialTab = "overview", author, collectionId, sources, cards, setCards, request, perform, busy, setStatus,
+export function Dashboard({ initialTab = "overview", author, collectionId, sources, cards, setCards, request, perform, busy, loading, setStatus,
   start, setStart, end, setEnd, category, setCategory, parameterFilters, setParameterFilters, applyFilters, onClearFilters, refresh, onRefreshData, Chart, emptyState, crossFilter, onCrossFilter, exportFilters }) {
+  const { t, locale, isPersian, errorText } = useWorkspaceLanguage();
   const [draft, setDraft] = useState(null);
   const [tabs, setTabs] = useState(null);
   const [currentTab, setCurrentTab] = useState(initialTab);
@@ -95,7 +101,7 @@ export function Dashboard({ initialTab = "overview", author, collectionId, sourc
   const dragging = useRef(null);
   const grid = useRef(null);
   const displayed = (draft ?? cards).filter(card => tabKey(card.tabId) === currentTab);
-  const tabOptions = (tabs ?? []).map(tab => [tabKey(tab.id), tab.name]);
+  const tabOptions = (tabs ?? []).map(tab => [tabKey(tab.id), tab.id == null ? t(tab.name) : tab.name]);
   const customFilters = new Map(cards.flatMap(card => (card.customFilters ?? []).map(filter => [filter.key, filter])));
   const changed = draft && draft.some((card, index) => {
     const saved = cards[index];
@@ -153,7 +159,7 @@ export function Dashboard({ initialTab = "overview", author, collectionId, sourc
     target.setPointerCapture(pointerId);
     function onMove(next) {
       resize(card.id, {
-        width: Math.max(3, Math.min(12, card.width + Math.round((next.clientX - clientX) / columnWidth))),
+        width: Math.max(3, Math.min(12, card.width + Math.round((next.clientX - clientX) * (isPersian ? -1 : 1) / columnWidth))),
         height: Math.max(3, Math.min(8, card.height + Math.round((next.clientY - clientY) / 88))),
       });
     }
@@ -241,55 +247,70 @@ export function Dashboard({ initialTab = "overview", author, collectionId, sourc
   const activeFilters = [applied?.start, applied?.end, applied?.category,
     ...Object.values(applied?.parameterFilters ?? {})].filter(value => value !== "" && value != null).length + Number(Boolean(crossFilter));
   const summary = [
-    ["Charts on this tab", displayed.length, ChartNoAxesColumn],
-    ["Dashboard tabs", tabs?.length ?? "—", Layers3],
-    ["Result rows shown", visibleResults.length ? visibleResults.reduce((count, card) => count + card.result.rows.length, 0) : "—", Rows3],
-    ["Active filters", activeFilters, SlidersHorizontal],
+    {
+      label: "Charts on this tab", value: displayed.length.toLocaleString(locale), icon: RiBarChartBoxLine, tone: "blue",
+      hint: "Charts assigned to the selected dashboard tab.",
+    },
+    {
+      label: "Dashboard tabs", value: tabs?.length.toLocaleString(locale) ?? "—", icon: RiStackLine, tone: "purple",
+      hint: "Tabs in this dashboard, including Overview.",
+    },
+    {
+      label: "Result rows shown",
+      value: visibleResults.length ? visibleResults.reduce((count, card) => count + card.result.rows.length, 0).toLocaleString(locale) : "—",
+      icon: RiListUnordered, tone: "emerald",
+      hint: "Rows returned by the charts on this tab after filters and query limits.",
+    },
+    {
+      label: "Active filters", value: activeFilters.toLocaleString(locale), icon: RiFilter3Line, tone: "orange",
+      hint: "Applied dashboard filters, including any selection made on a chart.",
+    },
   ];
 
   return <>
-    <dl className="dashboard-summary" aria-label="Dashboard overview">
-      {summary.map(([label, value, Icon]) => <div className="dashboard-stat" key={label}>
-        <span className="dashboard-stat-icon" aria-hidden="true"><Icon size={18} /></span>
-        <dt className="text-body-medium text-text-secondary">{label}</dt>
-        <dd className="text-title-2-semibold">{value.toLocaleString()}</dd>
-      </div>)}
-    </dl>
+    <section aria-label={t("Dashboard overview")} className="dashboard-summary">
+      <StatCards variant="footer" stats={summary} />
+    </section>
     <DashboardFilters author={author} collectionId={collectionId} sources={sources.filter(source => isPostgres(source.engine))} customFilters={customFilters}
       request={request} busy={busy} editing={Boolean(draft)} start={start} setStart={setStart} end={end} setEnd={setEnd}
       category={category} setCategory={setCategory} parameterFilters={parameterFilters}
       setParameterFilters={setParameterFilters} applyFilters={applyFilters} onClearFilters={onClearFilters} onRefreshData={onRefreshData} />
     {crossFilter && <div className="panel row-between">
-      <p className="text-body-medium" role="status">Cross-filter: {crossFilter.filterLabel} = {crossFilter.value}</p>
+      <p className="text-body-medium" role="status">{t("Cross-filter")}: {crossFilter.filterLabel} = {crossFilter.value}</p>
       <Button size="small" variant="secondary" disabled={busy || Boolean(draft)}
-        onClick={() => onCrossFilter(null)}>Clear cross-filter</Button>
+        onClick={() => onCrossFilter(null)}>{t("Clear cross-filter")}</Button>
     </div>}
-    {tabs?.length === 0 && <p role="alert" className="text-body-regular text-text-error-primary">Dashboard tabs could not be loaded.</p>}
+    {tabs?.length === 0 && <p role="alert" className="text-body-regular text-text-error-primary">{t("Dashboard tabs could not be loaded.")}</p>}
     <Tabs selectedKey={currentTab} onSelectionChange={selectTab} isDisabled={busy}>
       <div className="row-between dashboard-tabbar">
         <div className="min-w-0 flex-1 overflow-x-auto">
-          <TabList aria-label="Dashboard tabs">
-            {(tabs?.length ? tabs : [overview]).map(tab => <Tab key={tabKey(tab.id)} id={tabKey(tab.id)}>{tab.name}</Tab>)}
+          <TabList aria-label={t("Dashboard tabs")}>
+            {(tabs?.length ? tabs : [overview]).map(tab => <Tab key={tabKey(tab.id)} id={tabKey(tab.id)}>{tab.id == null ? t(tab.name) : <bdi>{tab.name}</bdi>}</Tab>)}
           </TabList>
         </div>
         {author && <Button variant="secondary" size="small" disabled={busy || !tabs?.length}
-          onClick={() => { setTabError(""); setNewTabName(""); }}>Add tab</Button>}
+          onClick={() => { setTabError(""); setNewTabName(""); }}>{t("Add tab")}</Button>}
       </div>
     {author && cards.length > 0 && <div className="row-between">
       {draft ? <>
-        <p className="text-body-regular text-text-secondary">Reorder or resize cards, or move them to another tab.</p>
+        <p className="text-body-regular text-text-secondary">{t("Reorder or resize cards, or move them to another tab.")}</p>
         <div className="flex gap-2">
           <Button variant="secondary" disabled={busy} onClick={() => { setDraft(null); setBinding(null); }}>{changed ? "Discard layout changes" : "Done editing"}</Button>
-          <Button disabled={busy || !changed} onClick={save}>Save layout</Button>
+          <Button disabled={busy || !changed} onClick={save}>{t("Save layout")}</Button>
         </div>
-      </> : <Button variant="secondary" leadingIcon={Pencil} disabled={busy} onClick={() => setDraft(cards)}>Edit dashboard</Button>}
+      </> : <Button variant="secondary" leadingIcon={Pencil} disabled={busy} onClick={() => setDraft(cards)}>{t("Edit dashboard")}</Button>}
     </div>}
     <TabPanel id={currentTab}>
-      {!displayed.length && (currentTab === "overview" && emptyState
+      {loading && <p className="sr-only" role="status">{t("Loading dashboard charts")}</p>}
+      {!loading && !displayed.length && (currentTab === "overview" && emptyState
         ? emptyState
-        : <p className="panel text-body-regular text-text-secondary">No charts on this tab.</p>)}
-    <div className="dashboard-grid" ref={grid}>
-      {displayed.map((card, index) => {
+        : <p className="panel text-body-regular text-text-secondary">{t("No charts on this tab.")}</p>)}
+    <div className="dashboard-grid" ref={grid} aria-busy={loading}>
+      {loading && <div className="panel col-span-full" aria-hidden="true">
+        <SkeletonText lines={2} className="max-w-44" />
+        <Skeleton className="h-52 w-full" />
+      </div>}
+      {!loading && displayed.map((card, index) => {
         const drill = !draft && supportsPoints(card.chartType) ? card.drill : null;
         const cross = !draft && supportsPoints(card.chartType) && card.crossFilterKey;
         const inspect = drill && inspecting === card.id;
@@ -334,7 +355,7 @@ export function Dashboard({ initialTab = "overview", author, collectionId, sourc
             options={[["none", "Off"], ...targets]} disabled={busy} onChange={key => saveCrossFilterKey(card, key)} />}
           {binding?.id === card.id && <CategoryBinding card={card} form={binding.form} setForm={form => setBinding({ id: card.id, form })} onSave={saveBinding} busy={busy} />}
         </div>}
-        {card.error ? <p role="alert" className="text-body-regular">{card.error}</p> : <>
+        {card.error ? <p role="alert" className="text-body-regular">{errorText(card.error)}</p> : <>
           <Chart result={card.result} x={card.x} y={card.y} name={card.name} type={card.chartType} options={card.chartOptions} height={card.height * 88 - 72}
             pointAction={!busy && (cross || drill) ? point => pointAction(card, point, drill, cross && !inspect) : undefined} />
           {cross && drill && <Button size="small" variant="secondary" disabled={busy} aria-pressed={Boolean(inspect)}
@@ -361,14 +382,14 @@ export function Dashboard({ initialTab = "overview", author, collectionId, sourc
     </Tabs>
     {newTabName !== null && <Modal isOpen size="sm" onOpenChange={open => { if (!open && !busy) setNewTabName(null); }}>
       <form onSubmit={createTab}>
-        <ModalHeader title="Add dashboard tab" />
+        <ModalHeader title={t("Add dashboard tab")} />
         <ModalBody>
-          <Input label="Tab name" value={newTabName} onChange={setNewTabName} maxLength={80}
+          <Input label={t("Tab name")} value={newTabName} onChange={setNewTabName} maxLength={80}
             isDisabled={busy} autoFocus />
-          {tabError && <p role="alert" className="text-body-regular text-text-error-primary">{tabError}</p>}
+          {tabError && <p role="alert" className="text-body-regular text-text-error-primary">{errorText(tabError)}</p>}
         </ModalBody>
         <ModalFooter>
-          <Button type="button" variant="secondary" disabled={busy} onClick={() => setNewTabName(null)}>Cancel</Button>
+          <Button type="button" variant="secondary" disabled={busy} onClick={() => setNewTabName(null)}>{t("Cancel")}</Button>
           <Button type="submit" disabled={busy || !newTabName.trim()}>Create tab</Button>
         </ModalFooter>
       </form>

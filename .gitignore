@@ -13,3 +13,4 @@ dist/
 *.sqlite
 *.sqlite3
 npm-debug.log*
+/apps/web/public/fonts/YekanBakh-VF.ttf

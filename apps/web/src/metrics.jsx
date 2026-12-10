@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useWorkspaceLanguage } from "./workspace-language";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
@@ -6,6 +7,7 @@ import { ChartTable } from "./chart-table";
 import { Choice } from "./choice";
 
 export function Metrics({ sources, request, onOpen, onDashboard }) {
+  const { errorText } = useWorkspaceLanguage();
   const [selectedSource, setSource] = useState("");
   const [items, setItems] = useState([]);
   const [selectedModel, setModel] = useState("");
@@ -97,7 +99,7 @@ export function Metrics({ sources, request, onOpen, onDashboard }) {
     {sources.length ? <Choice label="Data source" value={source} options={sources.map(item => [String(item.id), item.name])}
       disabled={busy} onChange={value => { setItems([]); setModel(""); setError(""); setStatus(""); setPreviewId(null); setCategory(""); setPreview(null); setSource(value); }} />
       : <p>No PostgreSQL sources are available.</p>}
-    {error && <p className="notice" role="alert">{error}</p>}
+    {error && <p className="notice" role="alert">{errorText(error)}</p>}
     {status && <p role="status">{status}</p>}
     {source && <form className="panel" onSubmit={save}>
       <h2 className="text-headline-medium">Define a metric</h2>

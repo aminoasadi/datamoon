@@ -1,4 +1,5 @@
 import { useWorkspaceTime } from "./workspace-time";
+import { useWorkspaceLanguage } from "./workspace-language";
 import React, { useEffect, useState } from "react";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
@@ -9,6 +10,7 @@ const levels = [["all", "All levels"], ["warning", "Warning (4xx)"], ["error", "
 const windows = [["1", "Last hour"], ["24", "Last 24 hours"], ["168", "Last 7 days"]];
 
 export function ApplicationLogs({ request }) {
+  const { t, errorText } = useWorkspaceLanguage();
   const formatTime = useWorkspaceTime();
   const [level, setLevel] = useState("all");
   const [hours, setHours] = useState("24");
@@ -36,17 +38,17 @@ export function ApplicationLogs({ request }) {
   }
 
   return <section className="panel">
-    <form onSubmit={search} className="flex flex-wrap items-end gap-3" aria-label="Log filters">
-      <Choice label="Level" value={level} options={levels} onChange={setLevel} />
-      <Choice label="Time range" value={hours} options={windows} onChange={setHours} />
-      <Input label="Request ID" value={requestId} onChange={setRequestId} maxLength={36} />
-      <Button type="submit" variant="secondary" disabled={loading}>Search logs</Button>
+    <form onSubmit={search} className="flex flex-wrap items-end gap-3" aria-label={t("Log filters")}>
+      <Choice label={t("Level")} value={level} options={levels.map(([id, label]) => [id, t(label)])} onChange={setLevel} />
+      <Choice label={t("Time range")} value={hours} options={windows.map(([id, label]) => [id, t(label)])} onChange={setHours} />
+      <Input label={t("Request ID")} value={requestId} onChange={setRequestId} maxLength={36} />
+      <Button type="submit" variant="secondary" disabled={loading}>{t("Search logs")}</Button>
     </form>
-    <p className="text-caption-1-regular text-text-secondary">Failed API requests are retained for seven days. Search returns up to 200 events.</p>
-    {error && <p role="alert" className="notice">{error}</p>}
-    {loading ? <p role="status">Loading logs…</p> : <ChartTable name="Application logs"
+    <p className="text-caption-1-regular text-text-secondary">{t("Failed API requests are retained for seven days. Search returns up to 200 events.")}</p>
+    {error && <p role="alert" className="notice">{errorText(error)}</p>}
+    {loading ? <p role="status">{t("Loading logs…")}</p> : <ChartTable translateColumns name={t("Application logs")}
       result={{ columns: ["Time", "Level", "Status", "Method", "Route", "Request ID"], rows: rows.map(row => ({
-        Time: formatTime(row.time), Level: row.level, Status: row.status,
+        Time: formatTime(row.time), Level: t(row.level), Status: row.status,
         Method: row.method, Route: row.route, "Request ID": row.requestId,
       })) }} />}
   </section>;

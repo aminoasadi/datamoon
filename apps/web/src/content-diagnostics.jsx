@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from "react";
+import { useWorkspaceLanguage } from "./workspace-language";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from "@/components/base/table/table";
 import { Choice } from "./choice";
 
 export function ContentDiagnostics({ request, onOpen }) {
+  const { t, errorText } = useWorkspaceLanguage();
   const [report, setReport] = useState(null);
   const [kind, setKind] = useState("all");
   const [query, setQuery] = useState("");
@@ -27,30 +29,30 @@ export function ContentDiagnostics({ request, onOpen }) {
     <div className="row-between">
       <Button size="small" variant="secondary" disabled={loading} onClick={() => {
         setError(""); setReport(null); setKind("all"); setRefresh(value => value + 1);
-      }}>Refresh diagnostics</Button>
-      <p className="text-caption-1-regular text-text-secondary">Based on saved definitions, dashboards and alerts.</p>
+      }}>{t("Refresh diagnostics")}</Button>
+      <p className="text-caption-1-regular text-text-secondary">{t("Based on saved definitions, dashboards and alerts.")}</p>
     </div>
     <div className="form-grid">
-      <Input label="Find content" value={query} onChange={setQuery} />
-      <Choice label="Finding" value={kind} options={[["all", "All findings"], ...kinds.map(value => [value, value])]}
+      <Input label={t("Find content")} value={query} onChange={setQuery} />
+      <Choice label={t("Finding")} value={kind} options={[["all", "All findings"], ...kinds.map(value => [value, value])]}
         onChange={setKind} disabled={!report} />
     </div>
-    {loading && <p role="status">Checking content…</p>}
-    {error && <p role="alert" className="notice">{error}</p>}
+    {loading && <p role="status">{t("Checking content…")}</p>}
+    {error && <p role="alert" className="notice">{errorText(error)}</p>}
     {report?.skippedSql > 0 && <p className="notice" role="status">
       Some saved SQL could not be scanned. Unreferenced model and snippet results are unavailable.
     </p>}
-    {rows && <Table aria-label="Content findings" containerClassName="max-h-[580px] overflow-auto">
+    {rows && <Table aria-label={t("Content findings")} containerClassName="max-h-[580px] overflow-auto">
       <TableHeader>
-        <TableColumn isRowHeader>Content</TableColumn><TableColumn>Collection</TableColumn>
-        <TableColumn>Finding</TableColumn><TableColumn>Details</TableColumn><TableColumn>Action</TableColumn>
+        <TableColumn isRowHeader>{t("Content")}</TableColumn><TableColumn>{t("Collection")}</TableColumn>
+        <TableColumn>{t("Finding")}</TableColumn><TableColumn>{t("Details")}</TableColumn><TableColumn>{t("Action")}</TableColumn>
       </TableHeader>
-      <TableBody renderEmptyState={() => "No findings match your filters."}>
+      <TableBody renderEmptyState={() => t("No findings match your filters.")}>
         {rows.map(row => <TableRow key={`${row.kind}:${row.id ?? row.name}`}>
           <TableCell>{row.name}</TableCell><TableCell>{row.collection ?? "—"}</TableCell>
           <TableCell>{row.kind}</TableCell><TableCell>{row.detail}</TableCell>
           <TableCell>{row.collectionId && row.kind !== "Unreferenced model"
-            ? <Button size="small" variant="secondary" onClick={() => onOpen(row)}>Open collection</Button> : "—"}</TableCell>
+            ? <Button size="small" variant="secondary" onClick={() => onOpen(row)}>{t("Open collection")}</Button> : "—"}</TableCell>
         </TableRow>)}
       </TableBody>
     </Table>}

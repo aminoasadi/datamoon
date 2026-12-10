@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useWorkspaceLanguage } from "./workspace-language";
 import { Button } from "@/components/base/buttons/button";
 import { version } from "../../../package.json";
 
@@ -10,6 +11,7 @@ const guides = [
 ];
 
 export function WorkspaceHelp({ onNavigate }) {
+  const { t } = useWorkspaceLanguage();
   const [health, setHealth] = useState("Not checked");
   const [checking, setChecking] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
@@ -39,21 +41,21 @@ export function WorkspaceHelp({ onNavigate }) {
 
   return <div className="flex flex-col gap-4">
     <section className="panel">
-      <h2 className="text-headline-medium">Instance diagnostics</h2>
-      <p className="text-body-regular">Web version {version}</p>
-      <p role="status" className="text-body-regular">Service and application database: {checking ? "Checking…" : health}</p>
+      <h2 className="text-headline-medium">{t("Instance diagnostics")}</h2>
+      <p className="text-body-regular">{t("Web version")} {version}</p>
+      <p role="status" className="text-body-regular">{t("Service and application database:")} {t(checking ? "Checking…" : health)}</p>
       <div className="flex flex-wrap gap-2">
-        <Button size="small" variant="secondary" disabled={checking} onClick={checkHealth}>Check status</Button>
-        <Button size="small" variant="secondary" disabled={checking} onClick={copyDiagnostics}>Copy diagnostics</Button>
+        <Button size="small" variant="secondary" disabled={checking} onClick={checkHealth}>{t("Check status")}</Button>
+        <Button size="small" variant="secondary" disabled={checking} onClick={copyDiagnostics}>{t("Copy diagnostics")}</Button>
       </div>
-      {copyStatus && <p role="status" className="text-caption-1-regular text-text-secondary">{copyStatus}</p>}
+      {copyStatus && <p role="status" className="text-caption-1-regular text-text-secondary">{t(copyStatus)}</p>}
     </section>
     <div className="grid gap-4 lg:grid-cols-2">
       {guides.map(({ title, text, page }) => <section className="panel" key={title}>
         <h2 className="text-headline-medium">{title}</h2>
         <p className="text-body-regular">{text}</p>
         {page && <Button size="small" variant="secondary" className="self-start"
-          onClick={() => onNavigate(page, true)}>Open {page}</Button>}
+          onClick={() => onNavigate(page, true)}>{t("Open")} {page}</Button>}
       </section>)}
     </div>
   </div>;

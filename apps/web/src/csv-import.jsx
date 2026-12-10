@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useWorkspaceLanguage } from "./workspace-language";
 import { Button } from "@/components/base/buttons/button";
 import { FileUpload, formatFileSize } from "@/components/base/file-upload/file-upload";
 import { Input } from "@/components/base/input/input";
@@ -8,6 +9,7 @@ const maxBytes = 5 * 1024 * 1024;
 const tablePattern = /^[a-z][a-z0-9_]{0,62}$/;
 
 export function CsvImport({ onClose, onImported }) {
+  const { errorText } = useWorkspaceLanguage();
   const [file, setFile] = useState(null);
   const [table, setTable] = useState("");
   const [error, setError] = useState("");
@@ -55,7 +57,7 @@ export function CsvImport({ onClose, onImported }) {
           <Input label="Table name" value={table} onChange={setTable} maxLength={63} isDisabled={pending}
             isInvalid={Boolean(table) && !tablePattern.test(table)}
             hint="Start with a lowercase letter. Use lowercase letters, numbers, and underscores." />
-          {error && <p className="text-body-regular text-text-error-primary" role="alert">{error}</p>}
+          {error && <p className="text-body-regular text-text-error-primary" role="alert">{errorText(error)}</p>}
         </div>
       </ModalBody>
       <ModalFooter>

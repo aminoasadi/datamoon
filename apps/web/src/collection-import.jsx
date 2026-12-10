@@ -1,9 +1,11 @@
 import React, { useState } from "react";
+import { useWorkspaceLanguage } from "./workspace-language";
 import { FileUpload } from "@/components/base/file-upload/file-upload";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 
 export function CollectionImport({ sources, request, onImported }) {
+  const { t, errorText } = useWorkspaceLanguage();
   const [snapshot, setSnapshot] = useState(null);
   const [name, setName] = useState("");
   const [mapping, setMapping] = useState({});
@@ -48,7 +50,7 @@ export function CollectionImport({ sources, request, onImported }) {
       else {
         setSummary(null);
         setSnapshot(null);
-        setStatus(`Imported "${result.name}". Open it from the dashboard collection selector.`);
+        setStatus(t('Imported "{name}". Open it from the dashboard collection selector.', { name: result.name }));
         await onImported();
       }
     } catch (err) { setError(err.message); }
@@ -56,12 +58,12 @@ export function CollectionImport({ sources, request, onImported }) {
   }
 
   return <section className="panel">
-    <h2 className="text-headline-medium">Import a collection</h2>
+    <h2 className="text-headline-medium">{t("Import a collection")}</h2>
     <FileUpload allowedExtensions={["json"]} maxBytes={1_950_000} onFileSelect={read} disabled={busy} />
-    {error && <p className="notice" role="alert">{error}</p>}
-    {status && <p role="status">{status}</p>}
+    {error && <p className="notice" role="alert">{errorText(error)}</p>}
+    {status && <p role="status">{t(status)}</p>}
     {snapshot && <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); void submit(true); }}>
-      <Input label="New collection name" value={name} maxLength={120} isDisabled={busy}
+      <Input label={t("New collection name")} value={name} maxLength={120} isDisabled={busy}
         onChange={value => { setName(value); setSummary(null); }} />
       {snapshot.sources.map(source => <label key={source.id} className="flex flex-col gap-2">
         Destination for {source.name}
@@ -75,11 +77,11 @@ export function CollectionImport({ sources, request, onImported }) {
         </select>
       </label>)}
       <Button className="self-start" variant="secondary" type="submit"
-        disabled={busy || !name.trim() || snapshot.sources.some(source => !mapping[source.id])}>Validate and preview</Button>
+        disabled={busy || !name.trim() || snapshot.sources.some(source => !mapping[source.id])}>{t("Validate and preview")}</Button>
       {summary && <div className="notice flex flex-col gap-2" role="status">
         <p>{summary.name} · {summary.questions} questions · {summary.models} models and metrics · {summary.tabs} tabs</p>
-        <p>Queries will run against the mapped sources when opened.</p>
-        <Button className="self-start" type="button" disabled={busy} onClick={() => submit(false)}>Import into new collection</Button>
+        <p>{t("Queries will run against the mapped sources when opened.")}</p>
+        <Button className="self-start" type="button" disabled={busy} onClick={() => submit(false)}>{t("Import into new collection")}</Button>
       </div>}
     </form>}
   </section>;

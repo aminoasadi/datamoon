@@ -1,5 +1,9 @@
 import { WorkspaceTimeZone } from "./workspace-time";
-import { RiSideBarLine } from "@remixicon/react";
+import { useWorkspaceLanguage, WorkspaceLanguageProvider } from "./workspace-language";
+import {
+  RiDatabase2Line, RiDashboardLine, RiEqualizerLine, RiTerminalBoxLine, RiShieldLine, RiListCheck2, RiShieldCheckLine, RiGitBranchLine, RiUserLine, RiGroupLine, RiKey2Line, RiTableLine, RiFileCopy2Line, RiErrorWarningLine, RiStackLine, RiShieldUserLine, RiHistoryLine, RiQuestionLine,
+  RiAddLine, RiChatSmile3Fill, RiHome7Fill, RiBuilding2Line, RiSideBarLine, RiSparklingLine,
+} from "@remixicon/react";
 import { AccountMenu, AccountSettings } from "./account-settings";
 import { WorkspaceHelp } from "./workspace-help";
 import { FileReplacement } from "./file-replacement";
@@ -12,22 +16,22 @@ import { Metrics } from "./metrics";
 import { Modal, ModalBody, ModalHeader } from "@/components/base/modal/modal";
 import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Database, LayoutDashboard, Plus, SquareTerminal, ChartNoAxesColumn, ArrowUpRight, Play, SlidersHorizontal, Shield, Link2, ListChecks, Sparkles, ShieldCheck, GitBranch, UserRound, UsersRound, KeyRound, ChevronRight, Search, House, MessageCircle, Building2, Table2, Files, CircleAlert, Layers3, ShieldUser, History, CircleHelp } from "lucide-react";
+import { ChartNoAxesColumn, ArrowUpRight, Play, Link2, Sparkles } from "lucide-react";
 import { Bar, BarChart, Line, LineChart, CartesianGrid, ResponsiveContainer, XAxis, YAxis, Tooltip } from "recharts";
 import { Button } from "@/components/base/buttons/button";
+import { Breadcrumb, BreadcrumbItem } from "@/components/base/breadcrumb/breadcrumb";
 import { Input } from "@/components/base/input/input";
-import { Tab, TabList, TabPanel, Tabs } from "@/components/base/tabs/tabs";
+import { DashboardSidebar } from "@/components/application/dashboard/dashboard-sidebar";
 import { Textarea } from "@/components/base/textarea/textarea";
-import { DirectionProvider } from "@/components/foundations/direction/direction";
 import { EmailSchedules } from "./email-schedules";
 import { ExportActions } from "./export-actions";
 import { ChartTable } from "./chart-table";
 import { SqlParameters } from "./sql-parameters";
 import { SqlSnippets } from "./sql-snippets";
 import { VisualQuery } from "./visual-query";
-import { Choice } from "./choice";
-import { ChartPicker, ChartSettings } from "./chart-picker";
-import { chartConfigIssue, savedChartOptions } from "./chart-data.mjs";
+import { Select, SelectItem } from "@/components/base/select/select";
+import { ChartCardPicker, ChartPicker, ChartSettings } from "./chart-picker";
+import { chartConfigIssue, savedChartOptions, secondaryLabels } from "./chart-data.mjs";
 import { engineLabel, isPostgres } from "./source-engines.mjs";
 import { Transforms } from "./transforms";
 import { Connections } from "./connections";
@@ -61,21 +65,20 @@ ORDER BY date_trunc('month', ordered_at);`;
 const mysqlSample = "SELECT 1 AS value;";
 
 const adminGroups = [
-  ["Data", [["Data sources", Database], ["Data transforms", Layers3]]],
-  ["People and access", [["People", UserRound], ["Groups", UsersRound], ["Permissions", KeyRound],
-    ["Access", Shield], ["Sessions", History], ["Authentication", ShieldUser]]],
-  ["Content health", [["Collection snapshots", Files], ["Dependency diagnostics", GitBranch], ["Content diagnostics", Files], ["Erroring questions", CircleAlert]]],
-  ["Operations", [["Jobs", ListChecks], ["Alerts management", ListChecks], ["Application logs", ListChecks], ["Model persistence log", ListChecks], ["Help", CircleHelp]]],
-  ["AI", [["AI governance", ShieldCheck]]],
+  ["Data", [["Data sources", RiDatabase2Line], ["Data transforms", RiStackLine]]],
+  ["People and access", [["People", RiUserLine], ["Groups", RiGroupLine], ["Permissions", RiKey2Line],
+    ["Access", RiShieldLine], ["Sessions", RiHistoryLine], ["Authentication", RiShieldUserLine]]],
+  ["Content health", [["Collection snapshots", RiFileCopy2Line], ["Dependency diagnostics", RiGitBranchLine], ["Content diagnostics", RiFileCopy2Line], ["Erroring questions", RiErrorWarningLine]]],
+  ["Operations", [["Jobs", RiListCheck2], ["Alerts management", RiListCheck2], ["Application logs", RiListCheck2], ["Model persistence log", RiListCheck2], ["Help", RiQuestionLine]]],
+  ["AI", [["AI governance", RiShieldCheckLine]]],
 ];
-const adminSections = adminGroups.flatMap(([, entries]) => entries);
 
 const sections = [
-  ["Dashboard", LayoutDashboard],
-  ["Visual builder", SlidersHorizontal],
-  ["SQL questions", SquareTerminal],
-  ["Schema viewer", Table2],
-  ["Data Studio", Layers3], ["Metrics", ChartNoAxesColumn], ["Glossary", Files], ["Dependency explorer", GitBranch], ["Dependency graph", GitBranch],
+  ["Dashboard", RiDashboardLine],
+  ["Visual builder", RiEqualizerLine],
+  ["SQL questions", RiTerminalBoxLine],
+  ["Schema viewer", RiTableLine],
+  ["Data Studio", RiStackLine], ["Metrics", RiDashboardLine], ["Glossary", RiFileCopy2Line], ["Dependency explorer", RiGitBranchLine], ["Dependency graph", RiGitBranchLine],
 ];
 
 async function request(path, body) {
@@ -125,7 +128,7 @@ function Chart({ result, x, y, name, type = "bar", options = {}, height = 280, p
     ? <rect x={x} y={height < 0 ? y + height : y} width={width} height={Math.max(3, Math.abs(height))}
         rx={4} fill="var(--color-chart-1)" stroke="var(--color-chart-1-active)" {...pointHandlers(pointAction(payload))} /> : null : undefined;
   if (!data.length) return <p className="text-body-regular text-text-secondary py-8">No numeric values for this chart.</p>;
-  return <div className="chart" role="group" aria-label={name}>
+  return <div className="chart" dir="ltr" role="group" aria-label={name}>
     <ResponsiveContainer width="100%" height={height}>
       <Plot data={data} margin={{ left: 3, right: 12, top: 12, bottom: 4 }}>
         <CartesianGrid vertical={false} stroke="var(--color-separator-border)" strokeDasharray="4 4" />
@@ -140,6 +143,7 @@ function Chart({ result, x, y, name, type = "bar", options = {}, height = 280, p
 }
 
 function SessionGate() {
+  const { t, errorText } = useWorkspaceLanguage();
   const [invitation, setInvitation] = useState(() => new URLSearchParams(location.hash.slice(1)).get("invite"));
   const [session, setSession] = useState(null);
   const [error, setError] = useState("");
@@ -149,7 +153,7 @@ function SessionGate() {
     window.addEventListener("datamoon:session-ended", endSession);
     return () => window.removeEventListener("datamoon:session-ended", endSession);
   }, []);
-  if (!session) return <main className="sign-in"><p role={error ? "alert" : "status"}>{error || "Loading DataMoon…"}</p></main>;
+  if (!session) return <main className="sign-in"><p role={error ? "alert" : "status"}>{error ? errorText(error) : t("Loading DataMoon…")}</p></main>;
   if (invitation !== null) {
     const exitInvitation = () => {
       history.replaceState(null, "", location.pathname + location.search);
@@ -166,6 +170,7 @@ function SessionGate() {
 }
 
 function WorkspaceMode(props) {
+  const { t, errorText } = useWorkspaceLanguage();
   const [mode, setMode] = useState(undefined);
   const [preferences, setPreferences] = useState(null);
   const [settingsSection, setSettingsSection] = useState(null);
@@ -204,7 +209,7 @@ function WorkspaceMode(props) {
     finally { setBusy(false); }
   }
 
-  if (mode === undefined) return <main className="sign-in"><p role={error ? "alert" : "status"}>{error || "Loading your workspace…"}</p></main>;
+  if (mode === undefined) return <main className="sign-in"><p role={error ? "alert" : "status"}>{error ? errorText(error) : t("Loading your workspace…")}</p></main>;
   if (mode === null) return <WorkspaceIntro onChoose={choose} busy={busy} error={error} />;
   const timeZone = preferences.timeZone === "workspace" ? preferences.workspaceTimeZone : preferences.timeZone;
   return <WorkspaceTimeZone.Provider value={timeZone}>
@@ -226,6 +231,7 @@ function dashboardLink(collectionId) {
 }
 
 function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeError, workspaceName, onAccountSettings }) {
+  const { t, errorText } = useWorkspaceLanguage();
   const simple = mode === "simple";
   const [page, setPage] = useState("Dashboard");
   const [googleReturn] = useState(() => simple ? new URLSearchParams(location.search).get("googleSheets") : null);
@@ -237,22 +243,16 @@ function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeE
     history.replaceState(null, "", url);
   }, [googleReturn]);
   const [simpleUploadVersion, setSimpleUploadVersion] = useState(0);
-  const [showQuestionPicker, setShowQuestionPicker] = useState(false);
-  const [navSearch, setNavSearch] = useState("");
+  const [questionPicker, setQuestionPicker] = useState(null);
+  const [pickedChart, setPickedChart] = useState(null);
+  const [initialVisualChart, setInitialVisualChart] = useState(undefined);
   const [workspace, setWorkspace] = useState({ sources: [], collections: [], questions: [] });
   const [collectionId, setCollectionId] = useState(() => new URLSearchParams(location.search).get("collection") ?? "");
   const admin = user.role === "admin";
   const author = user.role !== "viewer";
-  const area = page === "AI chat" ? "chat" : adminSections.some(([label]) => label === page) ? "admin" : "home";
-  const homeLinks = simple ? [["Dashboard", LayoutDashboard]] : sections.filter(([label]) => label === "Dashboard" || label === "Glossary" || author);
-  const query = navSearch.trim().toLowerCase();
-  const navigation = query
-    ? [...homeLinks, ...(!simple && author ? [["AI chat", Sparkles]] : []), ...(!simple && admin ? adminSections : [])]
-      .filter(([label]) => label.toLowerCase().includes(query))
-    : area === "admin" ? adminSections : area === "home" ? homeLinks : [];
   const activeCollection = workspace.collections.find(collection => String(collection.id) === collectionId);
+  const canAddChart = Boolean(activeCollection && !activeCollection.privateUpload && workspace.sources.length);
   const collectionQuestions = workspace.questions.filter(question => question.collectionId === activeCollection?.id);
-  const collectionOptions = workspace.collections.map(collection => [String(collection.id), collection.name]);
   const [sourceId, setSourceId] = useState("");
   const [tables, setTables] = useState([]);
   const selectedSource = workspace.sources.find(source => String(source.id) === sourceId);
@@ -285,6 +285,7 @@ function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeE
   }
   const [dashboardStartTab, setDashboardStartTab] = useState("overview");
   const dashboardRequest = useRef(0);
+  const [dashboardLoading, setDashboardLoading] = useState(true);
   const [appliedDashboardFilters, setAppliedDashboardFilters] = useState(null);
   const [showEmailSchedules, setShowEmailSchedules] = useState(false);
   const [start, setStart] = useState("");
@@ -335,6 +336,7 @@ function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeE
     if (page !== "Dashboard" || !activeCollection) return;
     let active = true;
     const version = ++dashboardRequest.current;
+    setDashboardLoading(true);
     setCards([]);
     setAppliedDashboardFilters(null);
     const filters = { collectionId: activeCollection.id, start: null, end: null };
@@ -344,7 +346,8 @@ function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeE
         setCards(result);
         setAppliedDashboardFilters(filters);
       })
-      .catch(error => { if (active && version === dashboardRequest.current) setError(error.message); });
+      .catch(error => { if (active && version === dashboardRequest.current) setError(error.message); })
+      .finally(() => { if (active) setDashboardLoading(false); });
     return () => { active = false; };
   }, [page, activeCollection?.id]);
 
@@ -388,9 +391,11 @@ function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeE
   }, [sourceId, catalogVersion]);
 
   function navigate(next, focusContent = false) {
+    setInitialVisualChart(undefined);
     setError("");
     setStatus("");
     if (next === "Dashboard") {
+      if (page !== "Dashboard") setDashboardLoading(true);
       setDashboardStartTab("overview");
       setStart("");
       setEnd("");
@@ -458,8 +463,22 @@ function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeE
   }
 
   function startQuestion() {
-    if (workspace.sources.length) setShowQuestionPicker(true);
+    if (workspace.sources.length) setQuestionPicker("question");
     else if (admin) navigate("Data sources");
+  }
+
+  function startChart() {
+    setPickedChart(null);
+    setQuestionPicker("chart");
+  }
+
+  function openQuestionEditor(next) {
+    setQuestionPicker(null);
+    navigate(next, true);
+    if (questionPicker === "chart") {
+      if (next === "Visual builder") setInitialVisualChart(pickedChart);
+      else setChartType(pickedChart);
+    }
   }
 
   function saveQuestion(addToDashboard) {
@@ -470,6 +489,7 @@ function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeE
   }
 
   function changeCollection(value) {
+    if (value !== collectionId) setDashboardLoading(true);
     setCards([]);
     setStart("");
     setEnd("");
@@ -526,22 +546,20 @@ function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeE
     });
   }
 
-  const navItem = ([label, Icon]) => <Button key={label} variant="ghost" aria-current={label === page ? "page" : undefined}
-    className="nav-item" leadingIcon={Icon} disabled={busy} onClick={() => { setNavSearch(""); navigate(label); }}>{label}</Button>;
   const savedQuestions = (<section className="panel">
-            <h2 className="text-headline-medium">Saved questions</h2>
+            <h2 className="text-headline-medium">{t("Saved questions")}</h2>
             {collectionQuestions.length ? collectionQuestions.map(question => <div className="question-row" key={question.id}>
               <div><div className="text-body-medium">{question.name}</div>
-                <div className="text-caption-1-regular text-text-secondary">{question.isVisual ? "Visual query" : "SQL query"}</div></div>
+                <div className="text-caption-1-regular text-text-secondary">{t(question.isVisual ? "Visual query" : "SQL query")}</div></div>
               <div className="flex flex-wrap gap-2">
                 {!question.isVisual && <Button size="small" variant="secondary" disabled={busy}
-                  onClick={() => setModelDialog({ question })}>Create model</Button>}
+                  onClick={() => setModelDialog({ question })}>{t("Create model")}</Button>}
                 <ExportActions label={`Export saved question ${question.name}`} endpoint="questions/export"
                   payload={{ questionId: question.id }} disabled={busy} />
                 <Button variant="secondary" size="small" disabled={busy || question.onDashboard} onClick={() => addToDashboard(question.id)}>
-                  {question.onDashboard ? "On dashboard" : "Add to dashboard"}</Button>
+                  {t(question.onDashboard ? "On dashboard" : "Add to dashboard")}</Button>
               </div>
-            </div>) : <p className="text-body-regular text-text-secondary">Saved charts will appear here.</p>}
+            </div>) : <p className="text-body-regular text-text-secondary">{t("Saved charts will appear here.")}</p>}
           </section>);
 
   const chatPanel = author ? (
@@ -564,68 +582,82 @@ function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeE
             }} />
   ) : null;
 
+  const navRows = entries => entries.map(([label, icon]) => ({
+    key: label,
+    label: t(label),
+    icon,
+    onSelect: () => { if (!busy) navigate(label, true); },
+  }));
+  const homeRows = navRows(simple ? sections.slice(0, 1) :
+    sections.filter(([label]) => label === "Dashboard" || label === "Glossary" || author));
+  const sidebarTabs = [
+    { key: "home", label: t("Home"), icon: RiHome7Fill, items: homeRows },
+    ...(author ? [{ key: "chat", label: t("Chat"), icon: RiChatSmile3Fill, items: navRows([["AI chat", RiSparklingLine]]) }] : []),
+    ...(admin ? [{ key: "admin", label: t("Admin"), icon: RiBuilding2Line, items: [],
+      sections: adminGroups.map(([title, entries]) => ({ key: title, title: t(title), items: navRows(entries) })) }] : []),
+  ];
+
   return <div className="workspace bg-background-full text-text-primary">
-    <a className="skip-main" href="#workspace-main">Skip to main content</a>
-    <aside className="sidebar" aria-label="DataMoon sidebar">
-      <Tabs className="sidebar-area-tabs" selectedKey={area} keyboardActivation="manual" isDisabled={busy}
-        onSelectionChange={key => {
-          setNavSearch("");
-          navigate(key === "admin" ? "People" : key === "chat" ? "AI chat" : "Dashboard");
-        }}>
-        <TabList aria-label="DataMoon areas" className="sidebar-area-strip">
-          <Tab id="home" icon={House} aria-label="Home"><span className="sidebar-area-label">Home</span></Tab>
-          {!simple && author && <Tab id="chat" icon={MessageCircle} aria-label="Chat"><span className="sidebar-area-label">Chat</span></Tab>}
-          {!simple && admin && <Tab id="admin" icon={Building2} aria-label="Admin"><span className="sidebar-area-label">Admin</span></Tab>}
-        </TabList>
-        <TabPanel id={area} className="sidebar-area-panel">
-          <div className="sidebar-search">
-            <Input aria-label="Find a page" placeholder="Find a page" leadingIcon={Search} value={navSearch} onChange={setNavSearch} />
-          </div>
-          <nav aria-label="Workspace" className="sidebar-navigation">
-            {!query && area === "admin" ? adminGroups.map(([name, items]) => <section key={name} aria-label={name} className="sidebar-group">
-              <p className="sidebar-group-label text-caption-1-medium text-text-secondary">{name}</p>
-              {items.map(navItem)}
-            </section>) : navigation.map(navItem)}
-            {query && !navigation.length && <p className="sidebar-group-label text-caption-1-regular text-text-secondary">No matching pages.</p>}
-          </nav>
-        </TabPanel>
-      </Tabs>
-      <div className="brand"><img src="/datamoon-logo.svg" width={40} height={40} className="brand-mark" alt="" />
-        <strong className="text-headline-medium truncate">{workspaceName}</strong></div>
-      <AccountMenu user={user} simple={simple} busy={modeBusy || busy} onSwitch={onSwitchMode}
-        onSettings={onAccountSettings} onSignOut={() => perform(async () => { await request("logout", {}); onSignOut(); })} />
-    </aside>
+    <a className="skip-main" href="#workspace-main">{t("Skip to main content")}</a>
+    <DashboardSidebar className="workspace-sidebar" selected={page}
+      items={simple ? homeRows : undefined} tabs={simple ? undefined : sidebarTabs}
+      renderHeader={collapsed => <div className="flex min-w-0 items-center gap-2 px-1">
+        <img src="/datamoon-logo.svg" width={24} height={24} className="shrink-0" alt={collapsed ? workspaceName : ""} />
+        {!collapsed && <strong dir="auto" className="truncate text-body-medium">{workspaceName}</strong>}
+      </div>}
+      renderFooter={collapsed => <AccountMenu user={user} simple={simple} collapsed={collapsed}
+        busy={modeBusy || busy} onSwitch={onSwitchMode} onSettings={onAccountSettings}
+        onSignOut={() => perform(async () => { await request("logout", {}); onSignOut(); })} />} />
     <main id="workspace-main" tabIndex={-1} className={page === "Dashboard" ? `dashboard-main${dockedChatVisible ? " dashboard-with-chat" : ""}` : undefined}>
       <div className="content">
         <header className="workspace-heading" hidden={page === "AI chat"}>
-          <div className="workspace-crumbs text-caption-1-medium text-text-secondary" aria-label="Current location">
-            <img src="/datamoon-logo.svg" width={18} height={18} alt="" /><span className="brand-capsule">{workspaceName}</span><ChevronRight size={13} aria-hidden="true" />
-            <span>{page === "Dashboard" && activeCollection ? activeCollection.name : page}</span>
-          </div>
+          <Breadcrumb aria-label={t("Current location")}>
+            <BreadcrumbItem onClick={page !== "Dashboard" && !busy ? () => navigate("Dashboard", true) : undefined}>
+              <img src="/datamoon-logo.svg" width={16} height={16} className="shrink-0" alt="" />
+              {workspaceName}
+            </BreadcrumbItem>
+            <BreadcrumbItem current>{page === "Dashboard" && activeCollection ? <bdi>{activeCollection.name}</bdi> : t(page)}</BreadcrumbItem>
+          </Breadcrumb>
           <div className="row-between">
-            <h1 className="text-title-1-medium">{page === "Dashboard" ? "Analytics dashboard" : page}</h1>
+            <h1 className="text-title-1-medium">{t(page === "Dashboard" ? "Analytics dashboard" : page)}</h1>
             {page === "Dashboard" && simple && (workspace.csvEnabled || (author && !showDockedChat)) &&
               <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
-                {workspace.csvEnabled && <Button className="workspace-action" size="small"
-                  leadingIcon={Plus} disabled={busy} onClick={() => setShowSimpleUpload(true)}>Add dashboard</Button>}
+                {workspace.csvEnabled && <Button variant="primary" size="small"
+                  leadingIcon={RiAddLine} disabled={busy} onClick={() => setShowSimpleUpload(true)}>{t("Add dashboard")}</Button>}
                 {author && !showDockedChat && <Button ref={showChatButton} iconOnly variant="secondary" size="small"
-                  leadingIcon={RiSideBarLine} aria-label="Show chat" title="Show chat" aria-controls="dashboard-ai-panel"
+                  leadingIcon={RiSideBarLine} aria-label={t("Show chat")} title={t("Show chat")} aria-controls="dashboard-ai-panel"
                   aria-expanded={false} onClick={openDockedChat} />}
               </div>}
-            {page === "Dashboard" && !simple && author && (workspace.sources.length > 0 || admin) && <Button className="workspace-action" size="small" leadingIcon={Plus} disabled={busy}
-              onClick={startQuestion}>
-              {workspace.sources.length ? "New question" : "Connect a database"}
-            </Button>}
+            {page === "Dashboard" && !simple && author && (workspace.sources.length > 0 || admin) &&
+              <div className="ms-auto flex flex-wrap items-center gap-2">
+                <Button variant={canAddChart ? "secondary" : "primary"} size="small" leadingIcon={RiAddLine}
+                  disabled={busy} onClick={startQuestion}>
+                  {t(workspace.sources.length ? "New question" : "Connect a database")}
+                </Button>
+                {canAddChart &&
+                  <Button variant="primary" size="small" leadingIcon={RiAddLine} disabled={busy} onClick={startChart}>{t("Add chart")}</Button>}
+              </div>}
           </div>
         </header>
-        {showQuestionPicker && <Modal isOpen onOpenChange={setShowQuestionPicker}>
-          <ModalHeader title="Create a question" description="Choose how you want to query your data." />
+        {questionPicker && <Modal isOpen size={questionPicker === "chart" ? "xl" : "md"}
+          onOpenChange={open => { if (!open) setQuestionPicker(null); }}>
+          <ModalHeader title={t(questionPicker === "chart" ? "Add chart" : "Create a question")}
+            description={t(questionPicker === "chart"
+              ? "Choose a chart type and how to build its query. Save and add it to place it on the dashboard overview."
+              : "Choose how you want to query your data.")} />
           <ModalBody>
             <div className="flex flex-col gap-3">
-              {visualSources.length > 0 && <Button variant="secondary" onClick={() => { setShowQuestionPicker(false); navigate("Visual builder", true); }}>
-                Visual builder
+              {questionPicker === "chart" &&
+                <ChartCardPicker value={pickedChart} onChange={setPickedChart} disabled={busy} />}
+              {visualSources.length > 0 && <Button variant="secondary"
+                disabled={questionPicker === "chart" && (!pickedChart || Boolean(secondaryLabels[pickedChart]))}
+                onClick={() => openQuestionEditor("Visual builder")}>
+                {t("Visual builder")}
               </Button>}
-              <Button variant="secondary" onClick={() => { setShowQuestionPicker(false); navigate("SQL questions", true); }}>Write SQL</Button>
+              {questionPicker === "chart" && pickedChart && secondaryLabels[pickedChart] &&
+                <p className="text-caption-1-regular text-text-secondary">{t("Use SQL to return the three fields this chart needs.")}</p>}
+              <Button variant="secondary" disabled={questionPicker === "chart" && !pickedChart}
+                onClick={() => openQuestionEditor("SQL questions")}>{t("Write SQL")}</Button>
             </div>
           </ModalBody>
         </Modal>}
@@ -633,10 +665,10 @@ function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeE
           onClose={() => setModelDialog(null)}
           onInsert={reference => { insertSqlReference(reference, modelDialog.selection); setModelDialog(null); }}
           onCreated={model => { setModelDialog(null); setStatus(`Model saved: ${model.name}.`); }} />}
-        {error && <p className="notice text-body-regular" role="alert">{error}</p>}
-        {status && <p className="notice text-body-regular" role="status">{status}</p>}
+        {error && <p className="notice text-body-regular" role="alert">{errorText(error)}</p>}
+        {status && <p className="notice text-body-regular" role="status">{t(status)}</p>}
 
-        {modeError && <p role="alert" className="notice">{modeError}</p>}
+        {modeError && <p role="alert" className="notice">{errorText(modeError)}</p>}
         {simple && workspace.csvEnabled && <SimpleWorkspace key={simpleUploadVersion} privateFiles={!admin} googleReturn={admin && simpleUploadVersion === 0 && !googleReturn?.startsWith("refresh") ? googleReturn : null} open={showSimpleUpload} onClose={() => setShowSimpleUpload(false)}
           request={request} Chart={Chart}
           onDashboard={async id => {
@@ -697,18 +729,24 @@ function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeE
         {page === "Authentication" && admin && <AuthenticationSettings request={request} enabled={oidcEnabled} />}
         {page === "Access" && admin && <AccessPanel request={request} perform={perform} busy={busy}
           refreshWorkspace={loadWorkspace} setStatus={setStatus} setError={setError} />}
-        {["Dashboard", "Visual builder", "SQL questions"].includes(page) && collectionOptions.length > 0 &&
+        {["Dashboard", "Visual builder", "SQL questions"].includes(page) && workspace.collections.length > 0 &&
           <div className={page === "Dashboard" ? "row-between dashboard-toolbar" : "row-between"}>
-            <Choice label="Collection" value={activeCollection ? collectionId : ""} options={collectionOptions}
-              onChange={changeCollection} disabled={busy} />
+            <Select label={t("Collection")} selectedKey={activeCollection ? collectionId : null}
+              placeholder={t("Select a collection")} isDisabled={busy} className="min-w-0"
+              triggerClassName="w-full" popoverClassName="min-w-(--trigger-width)"
+              onSelectionChange={key => { if (key != null && key !== collectionId) changeCollection(key); }}>
+              {workspace.collections.map(({ id, name }) => (
+                <SelectItem key={id} id={String(id)} textValue={name}><bdi>{name}</bdi></SelectItem>
+              ))}
+            </Select>
             {page === "Dashboard" && activeCollection && !activeCollection.privateUpload && <Button variant="secondary" leadingIcon={Link2} disabled={busy}
               onClick={() => perform(async () => {
                 await navigator.clipboard.writeText(dashboardLink(activeCollection.id));
                 setStatus("Dashboard link copied.");
-              })}>Copy dashboard link</Button>}
+              })}>{t("Copy dashboard link")}</Button>}
           </div>}
         {["Dashboard", "Visual builder", "SQL questions"].includes(page) && !activeCollection &&
-          <p className="notice text-body-regular">You do not have access to {collectionId ? "this collection" : "any collections"}.</p>}
+          <p className="notice text-body-regular">{t(collectionId ? "You do not have access to this collection." : "You do not have access to any collections.")}</p>}
 
         {page === "Data transforms" && admin && <Transforms sources={workspace.sources} request={request}
           onOpenOutput={job => perform(async () => {
@@ -727,26 +765,26 @@ function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeE
         {page === "SQL questions" && author && <div className="panels">
           <section className="panel">
             <div className="row-between">
-              <h2 className="text-headline-medium">SQL editor</h2>
+              <h2 className="text-headline-medium">{t("SQL editor")}</h2>
               <div className="flex gap-2">
-                <Button size="small" variant="secondary" disabled={busy} onClick={openSnippets}>SQL snippets</Button>
+                <Button size="small" variant="secondary" disabled={busy} onClick={openSnippets}>{t("SQL snippets")}</Button>
                 <Button size="small" variant="secondary" disabled={busy || !sourceId} onClick={() => {
                   const { selectionStart: start, selectionEnd: end } = sqlEditor.current;
                   setModelDialog({ selection: { start, end } });
-                }}>Models</Button>
+                }}>{t("Models")}</Button>
               </div>
             </div>
-            <label className="flex flex-col gap-2 text-body-medium">Source<select className="field" value={sourceId}
+            <label className="flex flex-col gap-2 text-body-medium">{t("Source")}<select className="field" value={sourceId}
               onChange={event => {
                 const value = event.target.value;
                 chooseSqlSource(value, workspace.sources.find(source => String(source.id) === value)?.engine);
               }}>
-              <option value="">Select a source</option>
+              <option value="">{t("Select a source")}</option>
               {workspace.sources.map(source => <option value={source.id} key={source.id}>{source.name} · {engineLabel(source.engine)}</option>)}
             </select></label>
-            {!!tables.length && <div className="flex flex-wrap gap-2" aria-label="Available tables">
+            {!!tables.length && <div className="flex flex-wrap gap-2" aria-label={t("Available tables")}>
               {tables.map(table => <code className="table-chip text-caption-1-regular" key={JSON.stringify(table)}>{table.schema}.{table.name}</code>)}</div>}
-            <Textarea ref={sqlEditor} label="SQL query" rows={9} className="sql-field" value={sql} onChange={changeSql}
+            <Textarea ref={sqlEditor} label={t("SQL query")} rows={9} className="sql-field" value={sql} onChange={changeSql}
               hint={mysqlSource ? "Use MySQL-compatible syntax and named parameters such as {{category}}."
                 : "Use named parameters such as {{category}}, or use $1, $2, and $3 for the legacy dashboard bindings."} />
             {snippetSelection && <SqlSnippets request={request} dialect={mysqlSource ? "mysql" : "postgres"} selectedSql={sql.slice(snippetSelection.start, snippetSelection.end)}
@@ -756,20 +794,20 @@ function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeE
               <SqlParameters value={parameters} busy={busy} onInsert={insertSqlReference}
                 onChange={value => { setParameters(value); setPreview(null); }} />
             </details>
-            <Button className="self-start" leadingIcon={Play} onClick={runQuery} disabled={busy || !sourceId || !sql.trim()}>{busy ? "Working…" : "Run query"}</Button>
-            {preview && <section className="flex flex-col gap-4" aria-label="Query preview">
+            <Button className="self-start" leadingIcon={Play} onClick={runQuery} disabled={busy || !sourceId || !sql.trim()}>{t(busy ? "Working…" : "Run query")}</Button>
+            {preview && <section className="flex flex-col gap-4" aria-label={t("Query preview")}>
               <ChartPicker value={chartType} onChange={setChartType} disabled={busy} />
               <ChartSettings type={chartType} columns={preview.columns} x={x} y={y} setX={setX} setY={setY}
                 settings={settings} setSettings={setSettings} disabled={busy} />
               <Chart result={preview} x={x} y={y} name="Chart preview" type={chartType} options={chartOptions} />
               <p className="text-caption-1-regular text-text-secondary">{preview.rows.length} rows{preview.truncated ? " shown (result truncated)" : ""}</p>
-              <ExportActions label="Export query result" endpoint="preview/export"
+              <ExportActions label={t("Export query result")} endpoint="preview/export"
                 payload={{ ...preview.exportQuery, name: questionName }} disabled={busy} />
-              <Input label="Question name" value={questionName} onChange={setQuestionName} />
+              <Input label={t("Question name")} value={questionName} onChange={setQuestionName} />
               <div className="flex flex-wrap gap-2">
                 {[true, false].map(add => <Button key={String(add)} variant={add ? "primary" : "secondary"}
                   onClick={() => saveQuestion(add)} disabled={busy || !activeCollection || Boolean(chartConfigIssue(chartType, preview.columns, x, y, chartOptions)) || !questionName.trim()}>
-                  {add ? "Save and add to dashboard" : "Save as chart"}
+                  {t(add ? "Save and add to dashboard" : "Save as chart")}
                 </Button>)}
               </div>
             </section>}
@@ -778,11 +816,11 @@ function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeE
         </div>}
 
         {page === "Visual builder" && author && <div className="panels">
-          <div><Button variant="secondary" size="small" onClick={() => navigate("Metrics", true)}>Use a saved metric</Button></div>
-          {!visualSources.length && <p className="notice text-body-regular">Visual builder uses PostgreSQL. Open SQL questions to query MySQL or MariaDB.</p>}
+          <div className="col-span-full"><Button variant="secondary" size="small" onClick={() => navigate("Metrics", true)}>{t("Use a saved metric")}</Button></div>
+          {!visualSources.length && <p className="col-span-full notice text-body-regular">Visual builder uses PostgreSQL. Open SQL questions to query MySQL or MariaDB.</p>}
           <VisualQuery sources={visualSources} sourceId={mysqlSource ? "" : sourceId} setSourceId={value => { setSourceId(value); setPreview(null); }}
             tables={mysqlSource ? [] : tables} catalogVersion={catalogVersion} collectionId={activeCollection?.id} request={request} perform={perform} busy={busy} Chart={Chart}
-            onSaved={finishSave} />
+            initialChartType={initialVisualChart} onSaved={finishSave} />
           {savedQuestions}
         </div>}
 
@@ -793,11 +831,12 @@ function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeE
             request={request} googleReturn={googleReturn} busy={busy} perform={perform} setStatus={setStatus}
             onRefresh={() => refreshDashboard(crossFilter, true)} />}
           {!simple && workspace.emailSchedulesEnabled && <Button variant="secondary" size="small" className="self-start"
-            onClick={() => setShowEmailSchedules(true)}>Email and alerts</Button>}
+            onClick={() => setShowEmailSchedules(true)}>{t("Email and alerts")}</Button>}
           {showEmailSchedules && <EmailSchedules collectionId={activeCollection.id} questions={collectionQuestions}
             request={request} onClose={() => setShowEmailSchedules(false)} />}
           <Dashboard key={activeCollection.id} initialTab={dashboardStartTab} author={author && !simple && !activeCollection.privateUpload} collectionId={activeCollection.id} sources={workspace.sources}
-              cards={cards} setCards={setCards} request={request} perform={perform} busy={busy} setStatus={setStatus}
+              cards={cards} setCards={setCards} request={request} perform={perform} busy={busy || dashboardLoading}
+              loading={dashboardLoading} setStatus={setStatus}
               start={start} setStart={setStart} end={end} setEnd={setEnd} category={category} setCategory={setCategory}
               parameterFilters={parameterFilters} setParameterFilters={setParameterFilters}
               exportFilters={appliedDashboardFilters}
@@ -806,18 +845,18 @@ function App({ user, onSignOut, oidcEnabled, mode, onSwitchMode, modeBusy, modeE
                 ? () => perform(() => refreshDashboard(crossFilter, true)) : undefined} Chart={Chart}
               emptyState={!collectionQuestions.some(question => question.onDashboard) && <section className="panel empty">
             <div className="empty-icon bg-accent-100 text-accent-800"><ChartNoAxesColumn size={28} /></div>
-            <h2 className="text-title-3-semibold">{author ? "Build your first dashboard" : "No dashboard charts available"}</h2>
-            {author && <p className="text-body-regular text-text-secondary">Save a question as a chart, and add it to this dashboard.</p>}
+            <h2 className="text-title-3-semibold">{t(author ? "Build your first dashboard" : "No dashboard charts available")}</h2>
+            {author && <p className="text-body-regular text-text-secondary">{t("Save a question as a chart, and add it to this dashboard.")}</p>}
             {!simple && author && (workspace.sources.length > 0 || admin) && <Button trailingIcon={ArrowUpRight} onClick={startQuestion}>
-              {workspace.sources.length ? "Create a question" : "Connect a database"}</Button>}
+              {t(workspace.sources.length ? "Create a question" : "Connect a database")}</Button>}
           </section>} />
         </div>}
       </div>
-      {simple && author && <aside id="dashboard-ai-panel" className="dashboard-chat-panel" aria-label="Dashboard AI chat" hidden={!dockedChatVisible}>
+      {simple && author && <aside id="dashboard-ai-panel" className="dashboard-chat-panel" aria-label={t("Dashboard AI chat")} hidden={!dockedChatVisible}>
         {chatPanel}
       </aside>}
     </main>
   </div>;
 }
 
-createRoot(document.getElementById("root")).render(<DirectionProvider locale="en-US"><SessionGate /></DirectionProvider>);
+createRoot(document.getElementById("root")).render(<WorkspaceLanguageProvider><SessionGate /></WorkspaceLanguageProvider>);

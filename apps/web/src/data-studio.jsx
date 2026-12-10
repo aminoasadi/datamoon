@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useWorkspaceLanguage } from "./workspace-language";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Textarea } from "@/components/base/textarea/textarea";
@@ -48,6 +49,7 @@ export function DataStudio({ workspace, admin, navigate, request }) {
 
 const blank = { id: null, name: "", definition: "", aliases: "" };
 export function Glossary({ collections, request, author }) {
+  const { errorText } = useWorkspaceLanguage();
   const [selected, setSelected] = useState("");
   const collectionId = collections.some(item => String(item.id) === selected) ? selected : String(collections[0]?.id ?? "");
   const [terms, setTerms] = useState([]);
@@ -86,7 +88,7 @@ export function Glossary({ collections, request, author }) {
     <Choice label="Collection" value={collectionId} options={collections.map(item => [String(item.id), item.name])}
       disabled={busy} onChange={value => { setSelected(value); setDraft(blank); setError(""); }} />
     <Input label="Search glossary" value={query} onChange={setQuery} />
-    {error && <p className="notice" role="alert">{error}</p>}
+    {error && <p className="notice" role="alert">{errorText(error)}</p>}
     <ul className="flex flex-col gap-3">
       {visible.map(term => <li key={term.id} className="panel">
         <h2 dir="auto" className="text-headline-medium">{term.name}</h2>
@@ -112,7 +114,7 @@ export function Glossary({ collections, request, author }) {
     </form>}
     {removing && <Modal isOpen onOpenChange={open => { if (!open && !busy) setRemoving(null); }}>
       <ModalHeader title="Remove glossary term?" description={removing.name} />
-      {error && <p className="notice" role="alert">{error}</p>}
+      {error && <p className="notice" role="alert">{errorText(error)}</p>}
       <ModalFooter>
         <Button variant="secondary" disabled={busy} onClick={() => setRemoving(null)}>Cancel</Button>
         <Button variant="danger" disabled={busy} onClick={() => mutate(true)}>Remove term</Button>

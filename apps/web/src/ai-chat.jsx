@@ -1,4 +1,5 @@
 import { RiSideBarLine } from "@remixicon/react";
+import { useWorkspaceLanguage } from "./workspace-language";
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowUp, ChartNoAxesColumn, ChevronRight, Database, Plus, Settings2, Sparkles } from "lucide-react";
 import { Button } from "@/components/base/buttons/button";
@@ -20,6 +21,7 @@ const starters = [
 ];
 
 function Output({ turn, collections, request, Chart, onOpenSql, onDashboard, onSaved, onChartSaved }) {
+  const { errorText } = useWorkspaceLanguage();
   const { plan, source, mode, saved } = turn;
   const [name, setName] = useState(mode === "chart" ? plan.cards[0].name : plan.name);
   const [collection, setCollection] = useState("");
@@ -65,7 +67,7 @@ function Output({ turn, collections, request, Chart, onOpenSql, onDashboard, onS
       : <form className="ai-artifact" onSubmit={save}>
         <Input label={mode === "dashboard" ? "Dashboard tab name" : "Chart name"} value={name} onChange={setName} maxLength={80} isDisabled={saving} />
         <Choice label="Save to collection" value={destination} options={collections} onChange={setCollection} disabled={saving} />
-        {error && <p className="notice" role="alert">{error}</p>}
+        {error && <p className="notice" role="alert">{errorText(error)}</p>}
         <Button type="submit" className="workspace-action self-start" disabled={saving || !name.trim() || !destination}>
           {saving ? "Saving…" : mode === "dashboard" ? "Save dashboard" : "Save chart"}
         </Button>
@@ -74,6 +76,7 @@ function Output({ turn, collections, request, Chart, onOpenSql, onDashboard, onS
 }
 
 export function AiChat({ active, launch, docked = false, onHide, workspace, request, Chart, onOpenSql, onDashboard, onChartSaved }) {
+  const { t, errorText } = useWorkspaceLanguage();
   const [settings, setSettings] = useState(null);
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState("");
@@ -182,39 +185,39 @@ export function AiChat({ active, launch, docked = false, onHide, workspace, requ
   const Heading = docked ? "h2" : "h1";
   const composerOptions = <>
         <div className="ai-composer-controls">
-          <Choice label="Data source" value={source} options={sources} onChange={setSource} disabled={Boolean(pending)} />
-          <Choice label="Task" value={effectiveMode} options={settings?.executeQueries === false ? modes.filter(([task]) => task === "query") : modes} onChange={setMode} disabled={Boolean(pending)} />
+          <Choice label={t("Data source")} value={source} options={sources} onChange={setSource} disabled={Boolean(pending)} />
+          <Choice label={t("Task")} value={effectiveMode} options={(settings?.executeQueries === false ? modes.filter(([task]) => task === "query") : modes).map(([id, label]) => [id, t(label)])} onChange={setMode} disabled={Boolean(pending)} />
         </div>
         {effectiveMode === "answer" && settings?.enabled && settings.shareRows && <Checkbox isSelected={shareRows} onChange={setShareRows} isDisabled={Boolean(pending)}>
           Share a sample of result rows with OpenRouter for a written answer
         </Checkbox>}
-        {effectiveMode === "answer" && settings?.enabled && !settings.shareRows && <p className="text-caption-1-regular text-text-secondary">Workspace policy keeps result rows inside DataMoon.</p>}
-        <p className="text-caption-1-regular text-text-secondary">OpenRouter receives your message, the selected source’s table and column names, and the SQL definition of any reference model you attach.</p>
+        {effectiveMode === "answer" && settings?.enabled && !settings.shareRows && <p className="text-caption-1-regular text-text-secondary">{t("Workspace policy keeps result rows inside DataMoon.")}</p>}
+        <p className="text-caption-1-regular text-text-secondary">{t("OpenRouter receives your message, the selected source’s table and column names, and the SQL definition of any reference model you attach.")}</p>
   </>;
   const conversationPanel = (
-    <section className="ai-conversation" aria-label="Data chat">
+    <section className="ai-conversation" aria-label={t("Data chat")}>
       <header className="row-between ai-conversation-header">
         <div className="min-w-0">
-          <Heading className="text-title-2-semibold">AI chat</Heading>
-          <p className="ai-source-context text-caption-1-medium text-text-secondary"><Database size={14} aria-hidden="true" />{sourceName || "No data source selected"}</p>
+          <Heading className="text-title-2-semibold">{t("AI chat")}</Heading>
+          <p className="ai-source-context text-caption-1-medium text-text-secondary"><Database size={14} aria-hidden="true" />{sourceName ? <bdi>{sourceName}</bdi> : t("No data source selected")}</p>
         </div>
         <Button size="small" variant="secondary" leadingIcon={Plus} disabled={Boolean(pending) || !turns.length} onClick={() => {
           setTurns([]); setSelected(-1); setPrompt(""); setShareRows(false); setReference(null);
-        }}>New chat</Button>
+        }}>{t("New chat")}</Button>
       </header>
       <div className="ai-chat-scroll" ref={conversation}>
         {!turns.length && !pending && <div className="ai-welcome">
           <span className="ai-welcome-icon" aria-hidden="true"><Sparkles size={docked ? 18 : 24} /></span>
-          <h3 className={docked ? "text-headline-medium" : "text-title-2-semibold"}>Ask your data</h3>
+          <h3 className={docked ? "text-headline-medium" : "text-title-2-semibold"}>{t("Ask your data")}</h3>
           {docked && settings?.enabled && !settings.configured ? <>
-            <p className="text-caption-1-regular text-text-secondary">Connect OpenRouter to ask questions or build charts from your data.</p>
-            <Button size="small" className="self-start" onClick={() => setPane("settings")}>Connect OpenRouter</Button>
+            <p className="text-caption-1-regular text-text-secondary">{t("Connect OpenRouter to ask questions or build charts from your data.")}</p>
+            <Button size="small" className="self-start" onClick={() => setPane("settings")}>{t("Connect OpenRouter")}</Button>
           </> : <div className="ai-starters">
             {starters.filter(([task]) => settings?.executeQueries !== false ? !docked || task !== "query" : task === "query").map(([task, message]) => <Button key={task}
-              variant="secondary" className="ai-starter" trailingIcon={docked ? ChevronRight : undefined} onClick={() => {
+              variant="secondary" className="ai-starter rtl:[&>svg:last-child]:rotate-180" trailingIcon={docked ? ChevronRight : undefined} onClick={() => {
                 setMode(task); setPrompt(message); setReference(null);
               }}>{docked ? { answer: "Summarize my data", query: "Draft a SQL query", chart: "Show a trend", dashboard: "Build a dashboard" }[task] : message}</Button>)}
-            {suggestions.map(item => <Button key={item.id} variant="secondary" className="ai-starter" onClick={() => {
+            {suggestions.map(item => <Button key={item.id} variant="secondary" className="ai-starter rtl:[&>svg:last-child]:rotate-180" onClick={() => {
               setReference({ ...item, source }); setPrompt(item.message);
             }}>Explore {item.name}</Button>)}
           </div>}
@@ -222,7 +225,7 @@ export function AiChat({ active, launch, docked = false, onHide, workspace, requ
         {(turns.length > 0 || pending) && <ol className="ai-messages" aria-label="Conversation">
           {turns.map((turn, index) => <li className="ai-turn" key={index}>
             <p className="ai-user-message" dir="auto">{turn.prompt}</p>
-            {turn.error && <p className="notice" role="alert">{turn.error}</p>}
+            {turn.error && <p className="notice" role="alert">{errorText(turn.error)}</p>}
             {turn.plan?.warning && <p className="notice" role="status">{turn.plan.warning} Query results are available in Outputs.</p>}
             {turn.plan?.message && <p className="ai-reply" dir="auto">{turn.plan.message}</p>}
             {turn.plan?.cards.length > 0 && <Button size="small" variant="secondary" className="self-start"
@@ -237,13 +240,13 @@ export function AiChat({ active, launch, docked = false, onHide, workspace, requ
         {settings?.enabled === false && <p className="notice" role="status">{settings.instanceEnabled ? "Your administrator has disabled AI chat for this account." : "AI is disabled for this workspace."}</p>}
         {!docked && settings?.enabled && !settings.configured && <Button variant="secondary" size="small" className="self-start"
           onClick={() => { setPane("settings"); if (window.matchMedia("(max-width: 1050px)").matches)
-            requestAnimationFrame(() => document.getElementById("ai-workspace-output")?.scrollIntoView()); }}>Connect OpenRouter</Button>}
+            requestAnimationFrame(() => document.getElementById("ai-workspace-output")?.scrollIntoView()); }}>{t("Connect OpenRouter")}</Button>}
         {reference?.source === source && <Button variant="ghost" size="small" className="self-start"
           onClick={() => setReference(null)}>Remove reference model: {reference.name}</Button>}
         <div className="ai-input-row">
           <Textarea aria-label="Message" value={prompt} onChange={value => { setPrompt(value); if (reference?.metric) setReference(null); }} maxLength={3000} rows={2}
             placeholder="Ask about your data…" isDisabled={Boolean(pending)} />
-          <Button type="submit" leadingIcon={ArrowUp} iconOnly aria-label="Send" className="workspace-action ai-send"
+          <Button type="submit" leadingIcon={ArrowUp} iconOnly aria-label={t("Send")} className="workspace-action ai-send"
             disabled={!settings?.enabled || !settings.configured || !source || !prompt.trim() || Boolean(pending)} />
         </div>
         {docked ? <details className="ai-dock-options">
@@ -277,7 +280,7 @@ export function AiChat({ active, launch, docked = false, onHide, workspace, requ
             </Checkbox>}
             {settings && !settings.allowPersonalModels && <p className="text-caption-1-regular">Workspace model: {settings.defaultModel}</p>}
             {settings?.allowPersonalModels && !inheritModel && <OpenRouterModel active={active && settings?.enabled} request={request} value={model} onChange={setModel} disabled={saving || !settings?.enabled} />}
-            {settingsError && <p className="notice" role="alert">{settingsError}</p>}
+            {settingsError && <p className="notice" role="alert">{errorText(settingsError)}</p>}
             <div className="flex flex-wrap gap-2">
               <Button type="submit" size="small" disabled={!settings?.enabled || saving || (!inheritModel && settings.allowPersonalModels && !model.trim()) || (!settings.configured && !apiKey.trim())}>Save OpenRouter settings</Button>
               {settings?.configured && <Button variant="secondary" size="small" disabled={saving} onClick={() => updateSettings(true)}>Remove API key</Button>}
@@ -291,13 +294,13 @@ export function AiChat({ active, launch, docked = false, onHide, workspace, requ
     <div className="flex items-center gap-1 pe-2">
       <div className="min-w-0 flex-1">
         <TabList aria-label="AI panels" className="ai-dock-tabs">
-          <Tab id="chat">Chat</Tab>
+          <Tab id="chat">{t("Chat")}</Tab>
           <Tab id="outputs">Outputs</Tab>
           <Tab id="settings">OpenRouter</Tab>
         </TabList>
       </div>
       {onHide && <Button iconOnly size="small" variant="ghost" className="ai-dock-hide" leadingIcon={RiSideBarLine}
-        aria-label="Hide chat" title="Hide chat" aria-controls="dashboard-ai-panel" aria-expanded onClick={onHide} />}
+        aria-label={t("Hide chat")} title={t("Hide chat")} aria-controls="dashboard-ai-panel" aria-expanded onClick={onHide} />}
     </div>
     <TabPanel id="chat">{conversationPanel}</TabPanel>
     <TabPanel id="outputs">{pane === "outputs" && inspectorPanel}</TabPanel>

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { useWorkspaceLanguage } from "./workspace-language";
 import { Play, Plus, X, GitMerge } from "lucide-react";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
@@ -24,7 +25,8 @@ function remapFields(query, mapField, keepFilter) {
   };
 }
 
-export function VisualQuery({ sources, sourceId, setSourceId, tables, catalogVersion, collectionId, request, perform, busy, onSaved, Chart }) {
+export function VisualQuery({ sources, sourceId, setSourceId, tables, catalogVersion, collectionId, request, perform, busy, onSaved, Chart, initialChartType = "bar" }) {
+  const { t, errorText } = useWorkspaceLanguage();
   const [picked, setPicked] = useState(null);
   const [query, setQuery] = useState(initial);
   const [baseColumns, setColumns] = useState([]);
@@ -37,7 +39,7 @@ export function VisualQuery({ sources, sourceId, setSourceId, tables, catalogVer
   const [stages, setStages] = useState([]);
   const [stagePreview, setStagePreview] = useState(null);
   const [name, setName] = useState("");
-  const [chartType, setChartType] = useState("bar");
+  const [chartType, setChartType] = useState(initialChartType);
   const [settings, setSettings] = useState({ secondary: "", target: "100" });
   const chartOptions = savedChartOptions(chartType, settings);
   const nextFilter = useRef(0);
@@ -178,45 +180,45 @@ export function VisualQuery({ sources, sourceId, setSourceId, tables, catalogVer
   const canSave = preview && !busy && collectionId && name.trim() && !chartConfigIssue(chartType, preview.columns, "group", "value", chartOptions);
 
   return <section className="panel">
-    <h2 className="text-headline-medium">Build a question</h2>
+    <h2 className="text-headline-medium">{t("Build a question")}</h2>
     <div className="form-grid">
-      <Choice label="Source" value={sourceId} options={sources.map(source => [String(source.id), source.name])}
+      <Choice label={t("Source")} value={sourceId} options={sources.map(source => [String(source.id), source.name])}
         onChange={value => { pick(null); setSourceId(value); }} disabled={busy} />
-      <Choice label="Table" value={picked && tableKey(picked)}
+      <Choice label={t("Table")} value={picked && tableKey(picked)}
         options={tables.map(table => [tableKey(table), `${table.schema}.${table.name}`])}
         onChange={value => pick(tables.find(table => tableKey(table) === value))}
         disabled={busy || !tables.length} />
     </div>
-    {!sources.length && <p className="text-body-regular text-text-secondary">Connect a PostgreSQL source to build your first question.</p>}
-    {loadingColumns && <p role="status" className="text-body-regular text-text-secondary">Loading columns…</p>}
-    {metadataError && <p role="alert" className="text-body-regular">{metadataError}</p>}
+    {!sources.length && <p className="text-body-regular text-text-secondary">{t("Connect a PostgreSQL source to build your first question.")}</p>}
+    {loadingColumns && <p role="status" className="text-body-regular text-text-secondary">{t("Loading columns…")}</p>}
+    {metadataError && <p role="alert" className="text-body-regular">{errorText(metadataError)}</p>}
     {columns.length > 0 && <>
       <div className="builder-section">
-        <h3 className="text-body-medium">Group and summarize</h3>
+        <h3 className="text-body-medium">{t("Group and summarize")}</h3>
         <div className="form-grid">
-          <Choice label="Group by" value={query.groupBy} options={options(columns)} disabled={busy}
+          <Choice label={t("Group by")} value={query.groupBy} options={options(columns)} disabled={busy}
             onChange={groupBy => change({ groupBy, grain: "", dashboardDate: query.dashboardDate || (dateColumns.some(column => column.name === groupBy) ? groupBy : "") })} />
-          <Choice label="Aggregation" value={query.aggregation} options={aggregations} disabled={busy}
+          <Choice label={t("Aggregation")} value={query.aggregation} options={aggregations.map(([id, label]) => [id, t(label)])} disabled={busy}
             onChange={aggregation => change({ aggregation, measure: "" })} />
-          {isDateGroup && <Choice label="Date grouping" value={query.grain || "none"} options={grains} disabled={busy}
+          {isDateGroup && <Choice label={t("Date grouping")} value={query.grain || "none"} options={grains.map(([id, label]) => [id, t(label)])} disabled={busy}
             onChange={grain => change({ grain: grain === "none" ? "" : grain })} />}
-          {query.aggregation !== "count" && <Choice label="Numeric column" value={query.measure} options={options(numericColumns)}
+          {query.aggregation !== "count" && <Choice label={t("Numeric column")} value={query.measure} options={options(numericColumns)}
             onChange={measure => change({ measure })} disabled={busy || !numericColumns.length} />}
         </div>
       </div>
       <div className="builder-section">
         <div className="row-between">
-          <h3 className="text-body-medium">Filters</h3>
+          <h3 className="text-body-medium">{t("Filters")}</h3>
           <Button size="small" variant="secondary" leadingIcon={Plus} disabled={busy || !filterColumns.length || query.filters.length >= 8}
-            onClick={() => change({ filters: [...query.filters, { id: nextFilter.current++, column: "", operator: "eq", value: "" }] })}>Add filter</Button>
+            onClick={() => change({ filters: [...query.filters, { id: nextFilter.current++, column: "", operator: "eq", value: "" }] })}>{t("Add filter")}</Button>
         </div>
         {query.filters.map((filter, index) => {
           const type = columns.find(column => column.name === filter.column)?.type;
           return <div key={filter.id} className="builder-filter">
             <Choice label={`Filter ${index + 1} column`} value={filter.column} options={options(filterColumns)}
               onChange={column => updateFilter(filter.id, { column, value: "" })} disabled={busy} />
-            <Choice label="Operator" value={filter.operator} options={operators} onChange={operator => updateFilter(filter.id, { operator })} disabled={busy} />
-            <Input label="Value" type={type === "date" ? "date" : "text"} value={filter.value} isDisabled={busy}
+            <Choice label={t("Operator")} value={filter.operator} options={operators.map(([id, label]) => [id, t(label)])} onChange={operator => updateFilter(filter.id, { operator })} disabled={busy} />
+            <Input label={t("Value")} type={type === "date" ? "date" : "text"} value={filter.value} isDisabled={busy}
               onChange={value => updateFilter(filter.id, { value })} />
             <Button iconOnly variant="ghost" aria-label={`Remove filter ${index + 1}`} leadingIcon={X} disabled={busy}
               onClick={() => change({ filters: query.filters.filter(item => item.id !== filter.id) })} />
@@ -224,42 +226,42 @@ export function VisualQuery({ sources, sourceId, setSourceId, tables, catalogVer
         })}
       </div>
       <details className="builder-advanced">
-        <summary className="text-body-medium">Advanced options{join ? " · Join enabled" : ""}{stages.length ? ` · ${stages.length} additional stages` : ""}</summary>
+        <summary className="text-body-medium">{t("Advanced options")}{join ? " · Join enabled" : ""}{stages.length ? ` · ${stages.length} additional stages` : ""}</summary>
       <div className="builder-section">
         <div className="row-between">
-          <h3 className="text-body-medium">Join data</h3>
+          <h3 className="text-body-medium">{t("Join data")}</h3>
           <Button size="small" variant="secondary" leadingIcon={join ? X : GitMerge} disabled={busy}
-            onClick={toggleJoin}>{join ? "Remove join" : "Join a table"}</Button>
+            onClick={toggleJoin}>{t(join ? "Remove join" : "Join a table")}</Button>
         </div>
         {join && <>
           <div className="form-grid">
-            <Choice label="Joined table" value={join.table && tableKey(join.table)}
+            <Choice label={t("Joined table")} value={join.table && tableKey(join.table)}
               options={tables.map(table => [tableKey(table), `${table.schema}.${table.name}`])}
               onChange={value => selectJoinedTable(tables.find(table => tableKey(table) === value))} disabled={busy} />
-            <Choice label="Join type" value={join.type} options={[["left", "Left join"], ["inner", "Inner join"]]}
+            <Choice label={t("Join type")} value={join.type} options={[["left", t("Left join")], ["inner", t("Inner join")]]}
               onChange={type => changeJoin({ type })} disabled={busy} />
-            <Choice label="Base join column" value={join.baseColumn} options={options(baseColumns)}
+            <Choice label={t("Base join column")} value={join.baseColumn} options={options(baseColumns)}
               onChange={baseColumn => changeJoin({ baseColumn })} disabled={busy} />
-            <Choice label="Joined column" value={join.joinedColumn} options={options(joinedColumns)}
+            <Choice label={t("Joined column")} value={join.joinedColumn} options={options(joinedColumns)}
               onChange={joinedColumn => changeJoin({ joinedColumn })} disabled={busy || !joinedColumns.length} />
           </div>
           <p className="text-caption-1-regular text-text-secondary">
             {join.type === "left" ? "Keep every base row, even without a match." : "Keep only rows with a match."}
           </p>
-          {joinError && <p role="alert" className="text-body-regular">{joinError}</p>}
+          {joinError && <p role="alert" className="text-body-regular">{errorText(joinError)}</p>}
         </>}
       </div>
       <div className="builder-section">
         <div className="form-grid">
-          <Choice label="Sort by" value={query.sort} options={sortOptions} onChange={sort => change({ sort })} disabled={busy} />
-          <Input label="Group limit" type="number" min={1} max={500} value={query.limit} isDisabled={busy}
+          <Choice label={t("Sort by")} value={query.sort} options={sortOptions.map(([id, label]) => [id, t(label)])} onChange={sort => change({ sort })} disabled={busy} />
+          <Input label={t("Group limit")} type="number" min={1} max={500} value={query.limit} isDisabled={busy}
             onChange={limit => change({ limit })} />
           {!!dateColumns.length && <Choice label="Dashboard date column" value={query.dashboardDate}
             options={options(dateColumns)} placeholder="No date binding" disabled={busy}
             onChange={dashboardDate => change({ dashboardDate })} />}
           {!!query.dashboardDate && <Button variant="ghost" className="self-end" disabled={busy}
             onClick={() => change({ dashboardDate: "" })}>Clear date binding</Button>}
-          {!!textColumns.length && <Choice label="Dashboard category column"
+          {!!textColumns.length && <Choice label={t("Dashboard category column")}
             value={query.dashboardCategory ? `column:${query.dashboardCategory}` : "none"}
             options={[["none", "Unbound"], ...textColumns.map(column => [`column:${column.name}`, column.label ?? column.name])]}
             onChange={value => change({ dashboardCategory: value === "none" ? "" : value.slice(7) })} disabled={busy} />}
@@ -268,19 +270,19 @@ export function VisualQuery({ sources, sourceId, setSourceId, tables, catalogVer
       <QueryStages stages={stages} plan={stageTypes} busy={busy} baseReady={Boolean(runnable)}
         onPreview={previewStage} onChange={next => { setStages(next); setPreview(null); }} />
       </details>
-      <Button className="self-start" leadingIcon={Play} onClick={run} disabled={busy || !canRun}>Run visual query</Button>
+      <Button className="self-start" leadingIcon={Play} onClick={run} disabled={busy || !canRun}>{t("Run visual query")}</Button>
       {stagePreview && <StagePreview preview={stagePreview} close={() => setStagePreview(null)} />}
-      {preview && <section className="flex flex-col gap-4" aria-label="Visual chart preview">
+      {preview && <section className="flex flex-col gap-4" aria-label={t("Visual chart preview")}>
         <ChartPicker value={chartType} onChange={setChartType} disabled={busy} />
         <ChartSettings type={chartType} columns={preview.columns} x="group" y="value" settings={settings} setSettings={setSettings} disabled={busy} />
         <Chart result={preview} x="group" y="value" name="Visual chart preview" type={chartType} options={chartOptions} />
         <p className="text-caption-1-regular text-text-secondary">{preview.rows.length} groups</p>
         <ExportActions label="Export visual query result" endpoint="visual/preview/export"
           payload={{ ...preview.exportQuery, name }} disabled={busy} />
-        <Input label="Question name" value={name} onChange={setName} />
+        <Input label={t("Question name")} value={name} onChange={setName} />
         <div className="flex flex-wrap gap-2">
-          <Button disabled={!canSave} onClick={() => save(true)}>Save and add to dashboard</Button>
-          <Button variant="secondary" disabled={!canSave} onClick={() => save(false)}>Save as chart</Button>
+          <Button disabled={!canSave} onClick={() => save(true)}>{t("Save and add to dashboard")}</Button>
+          <Button variant="secondary" disabled={!canSave} onClick={() => save(false)}>{t("Save as chart")}</Button>
         </div>
       </section>}
     </>}

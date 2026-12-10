@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from "react";
+import { useWorkspaceLanguage } from "./workspace-language";
+import { RiFilter3Line } from "@remixicon/react";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 import { Choice } from "./choice";
 
 function LinkEditor({ collectionId, sources, filters, links, request, onLinks, onClose }) {
+  const { errorText } = useWorkspaceLanguage();
   const [form, setForm] = useState({ parentKey: "category" });
   const [tables, setTables] = useState([]);
   const [columns, setColumns] = useState([]);
@@ -105,7 +108,7 @@ function LinkEditor({ collectionId, sources, filters, links, request, onLinks, o
             <Choice label="Dependent column" value={form.childColumn} options={columnChoices}
               disabled={busy || !columns.length} onChange={childColumn => change({ childColumn })} />
           </div> : <p className="text-body-regular text-text-secondary">Add a named text filter to a saved SQL card to link it here.</p>}
-          {error && <p role="alert" className="text-body-regular text-text-error-primary">{error}</p>}
+          {error && <p role="alert" className="text-body-regular text-text-error-primary">{errorText(error)}</p>}
         </div>
       </ModalBody>
       <ModalFooter>
@@ -117,7 +120,8 @@ function LinkEditor({ collectionId, sources, filters, links, request, onLinks, o
 }
 
 function FilterLookup({ label, result, value, disabled, onChange, emptyLabel }) {
-  if (result?.error) return <p role="alert" className="text-caption-1-regular text-text-error-primary">{label}: {result.error}</p>;
+  const { errorText } = useWorkspaceLanguage();
+  if (result?.error) return <p role="alert" className="text-caption-1-regular text-text-error-primary">{label}: {errorText(result.error)}</p>;
   const values = result?.values ?? [];
   const options = [["none", emptyLabel], ...values.map(option => [`value:${option}`, option])];
   return <div>
@@ -130,6 +134,7 @@ function FilterLookup({ label, result, value, disabled, onChange, emptyLabel }) 
 
 export function DashboardFilters({ author, collectionId, sources, customFilters, request, busy, editing,
   start, setStart, end, setEnd, category, setCategory, parameterFilters, setParameterFilters, applyFilters, onClearFilters, onRefreshData }) {
+  const { t, errorText } = useWorkspaceLanguage();
   const [links, setLinks] = useState(null);
   const [error, setError] = useState("");
   const [manage, setManage] = useState(false);
@@ -208,35 +213,36 @@ export function DashboardFilters({ author, collectionId, sources, customFilters,
       const result = children.signature === signature ? children.data[childLinks.get(key)] : null;
       const parent = visibleLinks.find(link => link.childKey === key).parentKey;
       return <FilterLookup key={key} label={label} result={result} value={valueOf(key)}
-        disabled={busy || editing} emptyLabel={valueOf(parent) ? "All related values" : "Choose the parent first"}
+        disabled={busy || editing} emptyLabel={t(valueOf(parent) ? "All related values" : "Choose the parent first")}
         onChange={value => changeFilter(key, value)} />;
     }
     return null;
   }
 
   return <>
-    <form className="panel filters" aria-label="Dashboard filters" onSubmit={applyFilters}>
-      <Input label="Start date" type="date" value={start} onChange={setStart} isDisabled={editing} />
-      <Input label="End date" type="date" value={end} onChange={setEnd} isDisabled={editing} />
-      {lookup("category", "Category") ?? <Input label="Category" value={category}
-        onChange={value => changeFilter("category", value)} placeholder="All categories" maxLength={500} isDisabled={editing} />}
+    <form className="panel filters" aria-label={t("Dashboard filters")} onSubmit={applyFilters}>
+      <Input label={t("Start date")} type="date" value={start} onChange={setStart} isDisabled={editing} />
+      <Input label={t("End date")} type="date" value={end} onChange={setEnd} isDisabled={editing} />
+      {lookup("category", t("Category")) ?? <Input label={t("Category")} type="text" leadingIcon={RiFilter3Line}
+        placeholder={t("All categories")} value={category} onChange={value => changeFilter("category", value)}
+        maxLength={500} isDisabled={editing} />}
       {[...customFilters.values()].map(({ key, name, type }) => {
         const label = `${name} (${type})`;
         const value = valueOf(key);
         const disabled = busy || editing;
         return lookup(key, label) ?? (type === "boolean" ? <Choice key={key} label={label}
-          value={value || "none"} disabled={disabled} options={[["none", "Use default"], ["true", "True"], ["false", "False"]]}
+          value={value || "none"} disabled={disabled} options={[["none", t("Use default")], ["true", "True"], ["false", "False"]]}
           onChange={next => changeFilter(key, next === "none" ? "" : next)} /> :
           <Input key={key} label={label} value={value} type={type === "date" ? "date" : "text"} maxLength={2000}
             isDisabled={disabled} onChange={next => changeFilter(key, next)} />);
       })}
-      <Button type="submit" disabled={busy || editing}>{busy && !editing ? "Applying…" : "Apply filters"}</Button>
-      <Button type="button" variant="secondary" disabled={busy || editing} onClick={onClearFilters}>Clear filters</Button>
-      {onRefreshData && <Button type="button" variant="secondary" disabled={busy || editing} onClick={onRefreshData}>Refresh data</Button>}
+      <Button type="submit" disabled={busy || editing}>{t(busy && !editing ? "Applying…" : "Apply filters")}</Button>
+      <Button type="button" variant="secondary" disabled={busy || editing} onClick={onClearFilters}>{t("Clear filters")}</Button>
+      {onRefreshData && <Button type="button" variant="secondary" disabled={busy || editing} onClick={onRefreshData}>{t("Refresh data")}</Button>}
       {author && <Button type="button" variant="secondary" disabled={busy || editing || !links}
-        onClick={() => setManage(true)}>Linked filters</Button>}
+        onClick={() => setManage(true)}>{t("Linked filters")}</Button>}
     </form>
-    {error && <p role="alert" className="text-body-regular text-text-error-primary">{error}</p>}
+    {error && <p role="alert" className="text-body-regular text-text-error-primary">{errorText(error)}</p>}
     {manage && <LinkEditor collectionId={collectionId} sources={sources} filters={names} links={links}
       request={request} onClose={() => setManage(false)} onLinks={(next, childKey) => {
         setLinks(next);

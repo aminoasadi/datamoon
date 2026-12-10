@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useWorkspaceLanguage } from "./workspace-language";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 
@@ -16,6 +17,7 @@ function reachable(start, adjacency) {
 }
 
 export function DependencyGraph({ request }) {
+  const { errorText } = useWorkspaceLanguage();
   const [graph, setGraph] = useState(null);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState("");
@@ -63,7 +65,7 @@ export function DependencyGraph({ request }) {
   return <div className="flex flex-col gap-4">
     <section className="panel">
       <Input label="Find a graph node" value={search} onChange={setSearch} placeholder="Search questions, models, tables or dashboards" />
-      {error && <p role="alert" className="notice">{error}</p>}
+      {error && <p role="alert" className="notice">{errorText(error)}</p>}
       {!graph && !error && <p role="status">Loading dependencies…</p>}
       {graph && <div className="flex flex-wrap gap-2" role="group" aria-label="Matching graph nodes">
         {matches.slice(0, 16).map(node => <Button key={node.id} variant="secondary" size="small"

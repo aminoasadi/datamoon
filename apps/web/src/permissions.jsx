@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useWorkspaceLanguage } from "./workspace-language";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { ChartTable } from "./chart-table";
@@ -17,6 +18,7 @@ function grantLabel(row) {
 }
 
 export function Permissions({ request }) {
+  const { t } = useWorkspaceLanguage();
   const [data, setData] = useState(null);
   const [kind, setKind] = useState("user");
   const [selection, setSelection] = useState("");
@@ -54,27 +56,27 @@ export function Permissions({ request }) {
 
   return <section className="panel">
     <div className="form-grid">
-      <Choice label="Scope" options={subjects} value={kind} onChange={value => {
+      <Choice label={t("Scope")} options={subjects.map(([id, label]) => [id, t(label)])} value={kind} onChange={value => {
         setKind(value); setSelection(""); setReportError("");
       }} />
-      <Choice label={kind === "user" ? "Account" : "Group"} options={items.map(item => [String(item.id),
+      <Choice label={t(kind === "user" ? "Account" : "Group")} options={items.map(item => [String(item.id),
         kind === "user" ? `${item.name} · ${item.email}` : item.name])} value={id} onChange={value => {
         setSelection(value); setReportError("");
       }} disabled={!items.length} />
-      <Choice label="Show" options={filters} value={filter} onChange={setFilter} />
-      <Input label="Find resources" value={query} onChange={setQuery} />
+      <Choice label={t("Show")} options={filters.map(([id, label]) => [id, t(label)])} value={filter} onChange={setFilter} />
+      <Input label={t("Find resources")} value={query} onChange={setQuery} />
     </div>
     <Button size="small" variant="secondary" className="self-start" onClick={() => {
       setReportError(""); setSubjectError(""); setRefresh(value => value + 1);
-    }}>Refresh permissions</Button>
-    {(subjectError || reportError) && <p className="notice" role="alert">{subjectError || reportError}</p>}
+    }}>{t("Refresh permissions")}</Button>
+    {(subjectError || reportError) && <p className="notice" role="alert">{errorText(subjectError || reportError)}</p>}
     {current?.role && <p className="text-body-regular text-text-secondary">
       Role: {current.role}. {current.role === "viewer" ? "Viewers can use saved dashboards with both collection and source access."
         : "Dashboard cards require access to both the collection and the source."}
     </p>}
-    {rows ? <ChartTable name="Effective permissions" result={{ columns: ["Resource", "Type", "Access", "Granted through"],
-      rows: rows.map(row => ({ Resource: row.name, Type: row.type, Access: row.allowed ? "Granted" : "No access",
+    {rows ? <ChartTable translateColumns name={t("Effective permissions")} result={{ columns: ["Resource", "Type", "Access", "Granted through"],
+      rows: rows.map(row => ({ Resource: row.name, Type: t(row.type), Access: t(row.allowed ? "Granted" : "No access"),
         "Granted through": grantLabel(row) })) }} />
-      : !subjectError && !reportError && <p role="status">{data && !id ? "No accounts or groups in this scope." : "Loading permissions…"}</p>}
+      : !subjectError && !reportError && <p role="status">{t(data && !id ? "No accounts or groups in this scope." : "Loading permissions\u2026")}</p>}
   </section>;
 }

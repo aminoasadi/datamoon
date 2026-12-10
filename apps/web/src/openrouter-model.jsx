@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from "react";
+import { useWorkspaceLanguage } from "./workspace-language";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Choice } from "./choice";
 
 export function OpenRouterModel({ active, request, value, onChange, disabled }) {
+  const { errorText } = useWorkspaceLanguage();
   const [models, setModels] = useState(null);
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
@@ -34,7 +36,7 @@ export function OpenRouterModel({ active, request, value, onChange, disabled }) 
     {models && query && !matches.length && <p role="status" className="text-caption-1-regular">No matching models.</p>}
     {!models && active && !disabled && !error && <p role="status" className="text-caption-1-regular">Loading OpenRouter models…</p>}
     {error && <div className="flex flex-wrap items-center gap-2">
-      <p role="status" className="text-caption-1-regular">{error}</p>
+      <p role="status" className="text-caption-1-regular">{errorText(error)}</p>
       <Button type="button" size="small" variant="secondary" disabled={disabled} onClick={() => { setError(""); setAttempt(n => n + 1); }}>Retry model list</Button>
     </div>}
     <details className="text-caption-1-regular text-text-secondary">

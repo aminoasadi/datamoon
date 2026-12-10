@@ -1,7 +1,9 @@
 import React, { useState } from "react";
 import { Button } from "@/components/base/buttons/button";
+import { useWorkspaceLanguage } from "./workspace-language";
 
 export function ExportActions({ label, endpoint, payload, disabled }) {
+  const { t } = useWorkspaceLanguage();
   const [pending, setPending] = useState(null);
   const [notice, setNotice] = useState(null);
 
@@ -42,7 +44,7 @@ export function ExportActions({ label, endpoint, payload, disabled }) {
     <div className="flex flex-wrap gap-2">
       {[["csv", "CSV"], ["xlsx", "Excel"]].map(([format, title]) =>
         <Button key={format} type="button" size="small" variant="secondary" disabled={disabled || Boolean(pending)}
-          onClick={() => download(format)}>{pending === format ? `Preparing ${title}…` : `Download ${title}`}</Button>)}
+          onClick={() => download(format)}>{t(pending === format ? `Preparing ${title}…` : `Download ${title}`)}</Button>)}
     </div>
     {notice && <p role={notice.error ? "alert" : "status"} className={notice.error
       ? "text-caption-1-regular text-text-error-primary"

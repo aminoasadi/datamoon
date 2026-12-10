@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from "react";
+import { useWorkspaceLanguage } from "./workspace-language";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 import { Choice } from "./choice";
 
 export function ModelsDialog({ request, sourceId, question, onClose, onInsert, onCreated }) {
+  const { errorText } = useWorkspaceLanguage();
   const [models, setModels] = useState(null);
   const [selected, setSelected] = useState("");
   const [name, setName] = useState(question?.name ?? "");
@@ -52,7 +54,7 @@ export function ModelsDialog({ request, sourceId, question, onClose, onInsert, o
             : models?.length ? <Choice label="Model" value={selected} onChange={setSelected}
               options={models.map(model => [String(model.id), `${model.name} · ${model.collection}`])} />
             : !error && <p role="status">{models ? "No models on this source." : "Loading models…"}</p>}
-          {error && <p role="alert" className="text-body-regular text-text-error-primary">{error}</p>}
+          {error && <p role="alert" className="text-body-regular text-text-error-primary">{errorText(error)}</p>}
         </div>
       </ModalBody>
       <ModalFooter>

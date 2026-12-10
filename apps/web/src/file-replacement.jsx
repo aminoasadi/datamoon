@@ -1,4 +1,5 @@
 import { useWorkspaceTime } from "./workspace-time";
+import { useWorkspaceLanguage } from "./workspace-language";
 import React, { useEffect, useState } from "react";
 import { FileUpload, formatFileSize } from "@/components/base/file-upload/file-upload";
 import { Button } from "@/components/base/buttons/button";
@@ -11,6 +12,7 @@ import { jsonToCsv } from "./simple-json.mjs";
 const limit = 5 * 1024 * 1024;
 
 export function FileReplacement({ collectionId, request, busy, onRefresh, setStatus }) {
+  const { errorText } = useWorkspaceLanguage();
   const formatTime = useWorkspaceTime();
   const [binding, setBinding] = useState(null);
   const [open, setOpen] = useState(false);
@@ -109,7 +111,7 @@ export function FileReplacement({ collectionId, request, busy, onRefresh, setSta
             columns: review.profile.columns.map(column => column.name),
             rows: review.profile.rows.map(row => Object.fromEntries(row.map((value, i) => [review.profile.columns[i].name, value]))),
           }} />}
-          {error && <p role="alert" className="notice">{error}</p>}
+          {error && <p role="alert" className="notice">{errorText(error)}</p>}
         </div>
       </ModalBody>
       <ModalFooter>

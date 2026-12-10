@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useWorkspaceLanguage } from "./workspace-language";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
@@ -6,6 +7,7 @@ import { Textarea } from "@/components/base/textarea/textarea";
 import { Choice } from "./choice";
 
 export function SqlSnippets({ request, dialect, selectedSql, onInsert, onClose }) {
+  const { errorText } = useWorkspaceLanguage();
   const [snippets, setSnippets] = useState([]);
   const [selected, setSelected] = useState("");
   const [creating, setCreating] = useState(Boolean(selectedSql.trim()));
@@ -71,7 +73,7 @@ export function SqlSnippets({ request, dialect, selectedSql, onInsert, onClose }
           {snippet.description && <p dir="auto">{snippet.description}</p>}
           <Textarea label="Saved SQL" value={snippet.sql} rows={6} className="sql-field" isReadOnly />
         </> : !error && <p className="text-body-regular text-text-secondary">{snippets.length ? "No matching snippets." : "No SQL snippets saved yet."}</p>}
-        {error && <p role="alert" className="text-body-regular text-text-error-primary">{error}</p>}
+        {error && <p role="alert" className="text-body-regular text-text-error-primary">{errorText(error)}</p>}
       </div>
     </ModalBody>
     <ModalFooter>

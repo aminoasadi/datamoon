@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from "react";
+import { useWorkspaceLanguage } from "./workspace-language";
 import { Input } from "@/components/base/input/input";
 import { Button } from "@/components/base/buttons/button";
 import { ChartTable } from "./chart-table";
 import { Choice } from "./choice";
 
 export function DependencyDiagnostics({ request, studio = false }) {
+  const { t, errorText } = useWorkspaceLanguage();
   const [records, setRecords] = useState(null);
   const [scope, setScope] = useState(studio ? "all" : "issues");
   const [search, setSearch] = useState("");
@@ -32,15 +34,15 @@ export function DependencyDiagnostics({ request, studio = false }) {
       Checks saved SQL references to models and snippets, and visual query tables against synced metadata.
     </p>
     <div className="row-between">
-      <Choice label="Show" options={[["issues", "Needs attention"], ["all", "All tracked dependencies"]]} value={scope} onChange={setScope} />
+      <Choice label={t("Show")} options={[["issues", "Needs attention"], ["all", "All tracked dependencies"]]} value={scope} onChange={setScope} />
       <Button variant="secondary" disabled={busy} onClick={() => {
         setError(""); setBusy(true); setRefresh(value => value + 1);
-      }}>Refresh diagnostics</Button>
+      }}>{t("Refresh diagnostics")}</Button>
     </div>
-    {studio && <Input label="Find a question or dependency" value={search} onChange={setSearch} />}
-    {error && <p role="alert" className="notice">{error}</p>}
-    {busy ? <p role="status">Checking dependencies…</p> : displayed?.length
-      ? <ChartTable name="Saved question dependencies" result={{ columns: ["Question", "Collection", "Type", "Dependency", "Status"],
+    {studio && <Input label={t("Find a question or dependency")} value={search} onChange={setSearch} />}
+    {error && <p role="alert" className="notice">{errorText(error)}</p>}
+    {busy ? <p role="status">{t("Checking dependencies…")}</p> : displayed?.length
+      ? <ChartTable translateColumns name={t("Saved question dependencies")} result={{ columns: ["Question", "Collection", "Type", "Dependency", "Status"],
           rows: displayed.map(row => ({
             Question: row.question, Collection: row.collection, Type: row.type, Dependency: row.name, Status: row.status,
           })) }} />

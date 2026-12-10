@@ -39,7 +39,7 @@ function Plot({ name, height, renderOptions }) {
     observer.observe(element);
     return () => { observer.disconnect(); plot.dispose(); };
   }, [renderOptions]);
-  return <div ref={host} role="img" aria-label={name} data-plot="" style={{ height }} />;
+  return <div ref={host} dir="ltr" role="img" aria-label={name} data-plot="" style={{ height }} />;
 }
 
 function numericAxis(axisColor) {

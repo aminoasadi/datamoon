@@ -1,4 +1,5 @@
 import { useWorkspaceTime } from "./workspace-time";
+import { useWorkspaceLanguage } from "./workspace-language";
 import React, { useEffect, useState } from "react";
 import { Button } from "@/components/base/buttons/button";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
@@ -21,6 +22,7 @@ export function MetadataStatus({ source }) {
 }
 
 export function SourceCatalog({ source, request, onClose }) {
+  const { errorText } = useWorkspaceLanguage();
   const [tables, setTables] = useState(null);
   const [key, setKey] = useState("");
   const [columns, setColumns] = useState(null);
@@ -57,7 +59,7 @@ export function SourceCatalog({ source, request, onClose }) {
     <ModalBody>
       <div className="flex flex-col gap-4">
         <MetadataStatus source={source} />
-        {error ? <p role="alert" className="text-body-regular text-text-error-primary">{error}</p> :
+        {error ? <p role="alert" className="text-body-regular text-text-error-primary">{errorText(error)}</p> :
           tables === null ? <p role="status">Loading tables…</p> : tables.length ? <>
             <Choice label="Catalog table" value={key} options={tables.map(table => [tableKey(table), `${table.schema}.${table.name}`])}
               onChange={setKey} />

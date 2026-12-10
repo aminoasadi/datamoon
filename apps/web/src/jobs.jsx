@@ -1,4 +1,5 @@
 import { useWorkspaceTime } from "./workspace-time";
+import { useWorkspaceLanguage } from "./workspace-language";
 import React, { useEffect, useState } from "react";
 import { Button } from "@/components/base/buttons/button";
 import { ChartTable } from "./chart-table";
@@ -9,6 +10,7 @@ const types = [["transform", "Data transform"], ["metadata", "Metadata sync"], [
 const labels = new Map(types);
 
 export function Jobs({ request, alertsOnly = false, modelsOnly = false }) {
+  const { t, errorText } = useWorkspaceLanguage();
   const time = useWorkspaceTime();
   const [data, setData] = useState(null);
   const [kind, setKind] = useState(alertsOnly ? "alert" : "all");
@@ -66,15 +68,15 @@ export function Jobs({ request, alertsOnly = false, modelsOnly = false }) {
   const selected = records => records.filter(record => modelsOnly ? Boolean(record.model) : kind === "all" || record.kind === kind);
   return <>
     <div className="row-between">
-      {!alertsOnly && !modelsOnly && <Choice label="Job type" options={[["all", "All jobs"], ...types]} value={kind} onChange={setKind} />}
-      <Button variant="secondary" disabled={loading} onClick={() => setReload(value => value + 1)}>Refresh jobs</Button>
+      {!alertsOnly && !modelsOnly && <Choice label={t("Job type")} options={[["all", "All jobs"], ...types]} value={kind} onChange={setKind} />}
+      <Button variant="secondary" disabled={loading} onClick={() => setReload(value => value + 1)}>{t("Refresh jobs")}</Button>
     </div>
-    {status && <p role="status">{status}</p>}
-    {error && <p role="alert" className="notice text-body-regular">{error}</p>}
-    {!data ? !error && <p role="status">Loading jobs…</p> : <>
+    {status && <p role="status">{t(status)}</p>}
+    {error && <p role="alert" className="notice text-body-regular">{errorText(error)}</p>}
+    {!data ? !error && <p role="status">{t("Loading jobs…")}</p> : <>
       <section className="panel">
-        <h2 className="text-headline-medium">{modelsOnly ? "Model materializations" : alertsOnly ? "Alert schedules" : "Scheduled jobs"}</h2>
-        <ChartTable name="Scheduled jobs" result={{ columns: ["Job", ...(modelsOnly ? ["Model", "Last materialized"] : ["Type", "Collection", "Recipient"]), "State", "Next run", "Last run", "Outcome", "Actions"],
+        <h2 className="text-headline-medium">{t(modelsOnly ? "Model materializations" : alertsOnly ? "Alert schedules" : "Scheduled jobs")}</h2>
+        <ChartTable translateColumns name={t("Scheduled jobs")} result={{ columns: ["Job", ...(modelsOnly ? ["Model", "Last materialized"] : ["Type", "Collection", "Recipient"]), "State", "Next run", "Last run", "Outcome", "Actions"],
           rows: selected(data.jobs).map(job => ({
             job, Job: job.label, Model: job.model, "Last materialized": time(job.lastSuccess), Type: labels.get(job.kind), Collection: job.collection, Recipient: job.recipient,
             State: job.queued ? "Queued" : job.enabled ? "Enabled" : job.kind === "transform" ? "Manual only" : "Paused",
@@ -85,15 +87,15 @@ export function Jobs({ request, alertsOnly = false, modelsOnly = false }) {
             const email = ["alert", "dashboard"].includes(job.kind);
             return <div className="flex gap-2">
               <Button size="small" variant="secondary" disabled={job.queued || (email && !job.enabled)}
-                onClick={() => confirm(job, "run", email ? "Queue email run" : "Run now")}>{email ? "Queue email run" : "Run now"}</Button>
+                onClick={() => confirm(job, "run", email ? "Queue email run" : "Run now")}>{t(email ? "Queue email run" : "Run now")}</Button>
               {email && <Button size="small" variant="secondary"
-                onClick={() => confirm(job, job.enabled ? "pause" : "resume", job.enabled ? "Pause" : "Resume")}>{job.enabled ? "Pause" : "Resume"}</Button>}
+                onClick={() => confirm(job, job.enabled ? "pause" : "resume", job.enabled ? "Pause" : "Resume")}>{t(job.enabled ? "Pause" : "Resume")}</Button>}
             </div>;
           }} />
       </section>
       <section className="panel">
-        <h2 className="text-headline-medium">Recent runs</h2>
-        <ChartTable name="Recent runs" result={{ columns: ["Job", modelsOnly ? "Model" : "Type", "Trigger", "Outcome", "Finished", "Duration"],
+        <h2 className="text-headline-medium">{t("Recent runs")}</h2>
+        <ChartTable translateColumns name={t("Recent runs")} result={{ columns: ["Job", modelsOnly ? "Model" : "Type", "Trigger", "Outcome", "Finished", "Duration"],
           rows: selected(data.history).map(run => ({
             Job: run.label, Model: run.model, Type: labels.get(run.kind), Trigger: run.trigger === "manual" ? "Manual" : "Scheduled",
             Outcome: run.status, Finished: time(run.finishedAt),
@@ -102,12 +104,12 @@ export function Jobs({ request, alertsOnly = false, modelsOnly = false }) {
       </section>
     </>}
     {action && <Modal isOpen onOpenChange={open => { if (!open && !acting) setAction(null); }}>
-      <ModalHeader title={action.label} description={action.command === "run" && action.job.recipient
+      <ModalHeader title={t(action.label)} description={action.command === "run" && action.job.recipient
         ? `This run can email ${action.job.recipient}.` : action.job.label} />
-      {actionError && <p role="alert" className="notice">{actionError}</p>}
+      {actionError && <p role="alert" className="notice">{errorText(actionError)}</p>}
       <ModalFooter>
-        <Button variant="secondary" disabled={acting} onClick={() => setAction(null)}>Cancel</Button>
-        <Button disabled={acting} onClick={runAction}>Confirm</Button>
+        <Button variant="secondary" disabled={acting} onClick={() => setAction(null)}>{t("Cancel")}</Button>
+        <Button disabled={acting} onClick={runAction}>{t("Confirm")}</Button>
       </ModalFooter>
     </Modal>}
   </>;

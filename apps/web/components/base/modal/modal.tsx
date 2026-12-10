@@ -25,6 +25,7 @@ import { Button } from "@/components/base/buttons/button";
 import { CloseButton } from "@/components/base/buttons/close-button";
 import { SpinnerGlyph } from "@/components/base/spinner/spinner";
 import { useDirection } from "@/components/foundations/direction/direction";
+import { useTemplateCopy } from "@/components/foundations/template-copy/template-copy";
 import { ScrollFade, useScrollFade } from "@/components/foundations/scroll-fade/scroll-fade";
 import { cx, sortCx } from "@/utils/cx";
 
@@ -240,6 +241,7 @@ export function ModalHeader({
   className,
   children,
 }: ModalHeaderProps) {
+  const localize = useTemplateCopy();
   const context = useContext(ModalContext);
   const close = useModalClose();
   const setDescribed = context?.setDescribed;
@@ -273,7 +275,7 @@ export function ModalHeader({
         {children}
       </div>
       {showCloseButton ? (
-        <CloseButton size="sm" aria-label={closeLabel} onClick={close} className="mt-0.5 -me-1 shrink-0" />
+        <CloseButton size="sm" aria-label={localize(closeLabel)} onClick={close} className="mt-0.5 -me-1 shrink-0" />
       ) : null}
     </div>
   );

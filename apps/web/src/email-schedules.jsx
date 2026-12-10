@@ -1,4 +1,5 @@
 import { useWorkspaceTime } from "./workspace-time";
+import { useWorkspaceLanguage } from "./workspace-language";
 import React, { useEffect, useState } from "react";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
@@ -9,6 +10,7 @@ const operators = [["gt", "Greater than"], ["gte", "At least"], ["lt", "Less tha
 const initial = { kind: "dashboard", recipientId: "", questionId: "", metric: "", comparison: "gt", threshold: "", minutes: "1440", firstRun: "" };
 
 export function EmailSchedules({ collectionId, questions, request, onClose }) {
+  const { errorText } = useWorkspaceLanguage();
   const formatTime = useWorkspaceTime();
   const [form, setForm] = useState(initial);
   const [data, setData] = useState(null);
@@ -117,7 +119,7 @@ export function EmailSchedules({ collectionId, questions, request, onClose }) {
           </div>
           {isAlert && <p className="text-caption-1-regular text-text-secondary">An alert sends once when any returned row meets the condition. It re-arms after a check no longer matches.</p>}
           {notice && <p role="status" className="text-body-regular">{notice}</p>}
-          {error && <p role="alert" className="text-body-regular text-text-error-primary">{error}</p>}
+          {error && <p role="alert" className="text-body-regular text-text-error-primary">{errorText(error)}</p>}
         </div>
       </ModalBody>
       <ModalFooter>
