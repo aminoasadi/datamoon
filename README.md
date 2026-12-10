@@ -2,7 +2,15 @@
 
 DataMoon is an open-source, self-hosted analytics workspace. Connect PostgreSQL, MySQL, or MariaDB, import a file, and build dashboards with SQL or a visual editor. The self-hosted features in this release are available without a DataMoon subscription. External providers may charge for services such as OpenRouter model usage.
 
-![Sample orders dashboard with SQL and visual charts](docs/dashboard-demo.png)
+## Dashboard previews
+
+### Simple mode
+
+![DataMoon Simple mode with a sales dashboard built from a sample CSV and the side chat panel open](docs/dashboard-simple.png)
+
+### Advanced mode
+
+![DataMoon Advanced mode with SQL and visual query charts, dashboard tabs, and filters](docs/dashboard-demo.png)
 
 ## Run with Docker Compose
 
