@@ -1,0 +1,23 @@
+{
+  "name": "datamoon",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @datamoon/web",
+    "start": "npm run start -w @datamoon/api",
+    "test": "node --test tests/*.test.mjs",
+    "test:integration": "node --test tests/*.integration.mjs"
+  },
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "overrides": {
+    "exceljs": {
+      "unzipper": "^0.12.4",
+      "uuid": "^11.1.1"
+    }
+  }
+}

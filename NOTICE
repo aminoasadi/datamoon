@@ -1,0 +1,10 @@
+DataMoon
+
+DataMoon includes free BoardUI components and theme files.
+Copyright (c) 2026 Mertcan Dundar Esmergul (BoardUI).
+Those files retain their MIT license as reproduced in LICENSES/BoardUI-MIT.txt.
+Upstream: https://github.com/BoardUI/boardui
+
+The advanced chart bundle includes Apache ECharts and its upstream NOTICE.
+The Map chart uses Natural Earth boundaries from World Atlas through TopoJSON Client.
+See LICENSES/ECharts-NOTICE.txt, LICENSES/World-Atlas-ISC.txt, and LICENSES/TopoJSON-client-ISC.txt.

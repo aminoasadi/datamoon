@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.datamoon/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.pem
+*.key
+*.p12
+*.pfx
+*.dump
+*.sqlite
+*.sqlite3
+npm-debug.log*

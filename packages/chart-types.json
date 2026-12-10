@@ -1,0 +1,7 @@
+[
+  ["line", "Line"], ["area", "Area"], ["bar", "Bar"], ["combo", "Combo"],
+  ["trend", "Trend"], ["row", "Row"], ["waterfall", "Waterfall"], ["scatter", "Scatter"],
+  ["pie", "Pie"], ["table", "Table"], ["treemap", "Treemap"], ["detail", "Detail"],
+  ["map", "Map"], ["box-plot", "Box Plot"], ["kpi", "Number"], ["pivot", "Pivot Table"],
+  ["gauge", "Gauge"], ["progress", "Progress"], ["funnel", "Funnel"], ["sankey", "Sankey"]
+]

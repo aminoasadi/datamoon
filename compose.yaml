@@ -1,0 +1,102 @@
+services:
+  app:
+    build:
+      context: .
+      args:
+        NODE_IMAGE: "${DATAMOON_NODE_IMAGE:-node:24-bookworm-slim}"
+    image: "${DATAMOON_IMAGE:-datamoon:local}"
+    ports: ["127.0.0.1:${DATAMOON_PORT:-4173}:4173"]
+    environment:
+      APP_DATABASE_URL: postgres://datamoon:datamoon_local@workspace-db:5432/datamoon
+      DATAMOON_KEY: "${DATAMOON_KEY:?Set DATAMOON_KEY in .env to 32 random bytes in hex}"
+      DATAMOON_CSV_WRITER_URL: postgres://datamoon_csv_writer:datamoon_csv_local_writer@csv-db:5432/datamoon_csv
+      DATAMOON_CSV_READER_URL: postgres://datamoon_csv_reader:datamoon_csv_local_reader@csv-db:5432/datamoon_csv
+      DATAMOON_SMTP_URL: "${DATAMOON_SMTP_URL:-}"
+      DATAMOON_MAIL_FROM: "${DATAMOON_MAIL_FROM:-}"
+      DATAMOON_EMAIL_BASE_URL: "${DATAMOON_EMAIL_BASE_URL:-http://127.0.0.1:4173}"
+      DATAMOON_QUERY_CACHE_SECONDS: "${DATAMOON_QUERY_CACHE_SECONDS:-60}"
+      DATAMOON_METADATA_SYNC_SECONDS: "${DATAMOON_METADATA_SYNC_SECONDS:-900}"
+      DEMO_DB_HOST: demo-db
+      DEMO_MYSQL_HOST: mysql-demo
+      DATAMOON_LOCAL_PORT: "${DATAMOON_PORT:-4173}"
+      DATAMOON_OIDC_ISSUER: "${DATAMOON_OIDC_ISSUER:-}"
+      DATAMOON_OIDC_CLIENT_ID: "${DATAMOON_OIDC_CLIENT_ID:-}"
+      DATAMOON_GOOGLE_CLIENT_ID: "${DATAMOON_GOOGLE_CLIENT_ID:-}"
+      DATAMOON_GOOGLE_CLIENT_SECRET: "${DATAMOON_GOOGLE_CLIENT_SECRET:-}"
+      DATAMOON_OIDC_CLIENT_SECRET: "${DATAMOON_OIDC_CLIENT_SECRET:-}"
+      DATAMOON_PUBLIC_ORIGIN: "${DATAMOON_PUBLIC_ORIGIN:-}"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4173/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      workspace-db:
+        condition: service_healthy
+      demo-db:
+        condition: service_healthy
+      csv-db:
+        condition: service_healthy
+  workspace-db:
+    image: "${DATAMOON_POSTGRES_IMAGE:-postgres:17}"
+    environment:
+      POSTGRES_DB: datamoon
+      POSTGRES_USER: datamoon
+      POSTGRES_PASSWORD: datamoon_local
+    volumes: [workspace:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "datamoon", "-d", "datamoon"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  demo-db:
+    image: "${DATAMOON_POSTGRES_IMAGE:-postgres:17}"
+    environment:
+      POSTGRES_DB: demo
+      POSTGRES_PASSWORD: demo_local
+    volumes:
+      - demo:/var/lib/postgresql/data
+      - ./db/demo.sql:/docker-entrypoint-initdb.d/10-demo.sql:ro
+      - ./db/demo-joins.sql:/docker-entrypoint-initdb.d/20-demo-joins.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "demo"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  csv-db:
+    image: "${DATAMOON_POSTGRES_IMAGE:-postgres:17}"
+    environment:
+      POSTGRES_DB: datamoon_csv
+      POSTGRES_PASSWORD: csv_local_bootstrap
+    volumes:
+      - csv:/var/lib/postgresql/data
+      - ./db/csv-init.sql:/docker-entrypoint-initdb.d/10-csv-init.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "datamoon_csv"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  mailpit:
+    image: "${DATAMOON_MAILPIT_IMAGE:-axllent/mailpit:v1.27}"
+    profiles: [mail]
+    ports: ["127.0.0.1:8025:8025", "127.0.0.1:1025:1025"]
+  mysql-demo:
+    image: "${DATAMOON_MYSQL_IMAGE:-mysql:8.4}"
+    profiles: [mysql]
+    ports: ["127.0.0.1:${DATAMOON_MYSQL_PORT:-53306}:3306"]
+    environment:
+      MYSQL_DATABASE: demo
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - mysql-demo:/var/lib/mysql
+      - ./db/demo-mysql.sql:/docker-entrypoint-initdb.d/10-demo.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  workspace:
+  demo:
+  csv:
+  mysql-demo:

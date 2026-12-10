@@ -1,0 +1,214 @@
+import React, { useState } from "react";
+import { Database, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { Button } from "@/components/base/buttons/button";
+import { Checkbox } from "@/components/base/checkbox/checkbox";
+import { Input } from "@/components/base/input/input";
+import { CsvImport } from "./csv-import";
+import { MetadataStatus, SourceCatalog } from "./source-catalog";
+import { Choice } from "./choice";
+import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
+
+import { engines, engineLabel } from "./source-engines.mjs";
+const emptyConnection = { engine: "postgres", name: "", host: "127.0.0.1", port: "5432", database: "", user: "", password: "", ssl: true, restricted: false };
+const fields = [["name", "Connection name"], ["host", "Host"], ["port", "Port"], ["database", "Database"], ["user", "Username"]];
+
+function ConnectionFields({ connection, setConnection, disabled, editing, replacePassword, setReplacePassword }) {
+  const change = field => value => setConnection(current => ({ ...current, [field]: value }));
+  return <>
+    <div className="form-grid">
+      {editing ? <p className="text-body-medium">{engineLabel(connection.engine)}</p> :
+        <Choice label="Database engine" value={connection.engine} options={engines} disabled={disabled}
+          onChange={engine => setConnection(current => ({ ...current, engine, restricted: false, port: engine === "postgres" ? "5432" : "3306" }))} />}
+      {fields.map(([field, label]) => <Input key={field} label={label}
+        type={field === "port" ? "number" : "text"}
+        min={field === "port" ? 1 : undefined} max={field === "port" ? 65535 : undefined}
+        value={String(connection[field])} onChange={change(field)} isRequired isDisabled={disabled} />)}
+      {(!editing || replacePassword) && <Input label="Password" type="password" autoComplete="new-password"
+        value={connection.password} onChange={change("password")} isDisabled={disabled} />}
+    </div>
+    {editing && <Checkbox isSelected={replacePassword} onChange={setReplacePassword} isDisabled={disabled}>
+      Replace saved password
+    </Checkbox>}
+    {connection.engine === "postgres" && <Checkbox isSelected={Boolean(connection.restricted)} onChange={change("restricted")} isDisabled={disabled}>
+      Use a scoped PostgreSQL role for row and column access
+    </Checkbox>}
+    {connection.restricted && <p className="text-caption-1-regular text-text-secondary">
+      Define row policies and column grants in PostgreSQL. Assign this connection only to the intended groups.
+    </p>}
+    <Checkbox isSelected={connection.ssl} onChange={change("ssl")} isDisabled={disabled}>Verify TLS certificate</Checkbox>
+  </>;
+}
+
+function DependencyList({ charts }) {
+  if (charts.length === 0) return <p className="text-body-regular text-text-secondary">No saved charts or models use this connection.</p>;
+  return <ul className="flex flex-col gap-3" aria-label="Dependent saved charts">
+    {charts.map(chart => <li key={`${chart.isModel ? "model" : "chart"}:${chart.id}`} className="question-row">
+      <div>
+        <p className="text-body-medium">{chart.name}</p>
+        <p className="text-caption-1-regular text-text-secondary">{chart.collection} · {chart.isModel ? "Model" : chart.isVisual ? "Visual" : "SQL"}
+          {chart.isModel ? "" : chart.onDashboard ? " · On dashboard" : " · Saved question"}</p>
+      </div>
+    </li>)}
+  </ul>;
+}
+
+export function Connections({ workspace, request, onConnected, onChanged, onMetadata, onImported, perform, busy, setStatus }) {
+  const [showImport, setShowImport] = useState(false);
+  const [catalogId, setCatalogId] = useState(null);
+  const [connection, setConnection] = useState(emptyConnection);
+  const [dialog, setDialog] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [replacePassword, setReplacePassword] = useState(false);
+  const [dialogError, setDialogError] = useState("");
+
+  function demoForm() {
+    setConnection({ engine: "postgres", name: "Sample orders", host: workspace.demoHost ?? "127.0.0.1",
+      port: String(workspace.demoPort ?? 5432), database: "demo", user: "datamoon_reader",
+      password: "datamoon_demo", ssl: false });
+  }
+
+  function connect(event) {
+    event.preventDefault();
+    perform(async () => {
+      const result = await request("sources", { ...connection, port: Number(connection.port) });
+      setConnection(emptyConnection);
+      await onConnected(result);
+    });
+  }
+
+  function endpoint(id, action) {
+    return `admin/sources/${id}${action ? "/" + action : ""}`;
+  }
+
+  function open(id, mode) {
+    perform(async () => {
+      const source = await request(endpoint(id));
+      const { name, host, port, database, user, ssl, engine, restricted } = source;
+      setDraft({ name, host, port, database, user, ssl, engine, restricted, password: "" });
+      setReplacePassword(false);
+      setDialogError("");
+      setDialog({ mode, source });
+    });
+  }
+
+  function close() {
+    setDialog(null);
+    setDraft(null);
+    setDialogError("");
+  }
+
+  function retest(id) {
+    perform(async () => {
+      const tested = await request(endpoint(id, "test"), {});
+      setStatus(`Connection test passed for ${tested.name}. Catalog check returned ${tested.tableCount} tables.`);
+    });
+  }
+
+  function sync(source) {
+    perform(async () => {
+      const result = await request(endpoint(source.id, "sync"), {});
+      onMetadata([{ ...result, id: source.id }]);
+      if (result.syncFailed) throw new Error(`Metadata sync failed for ${source.name}.`);
+      setStatus(result.changed ? `Catalog updated for ${source.name}.` : `Metadata synced for ${source.name}. No schema changes.`);
+    });
+  }
+
+  function update(event) {
+    event.preventDefault();
+    const { source } = dialog;
+    setDialogError("");
+    perform(async () => {
+      try {
+        await request(endpoint(source.id, "update"), { ...draft, port: Number(draft.port),
+          revision: source.revision, password: replacePassword ? draft.password : null });
+      } catch (error) {
+        setDialogError(error.message);
+        return;
+      }
+      close();
+      await onChanged();
+      setStatus(`Connection tested and saved: ${draft.name.trim()}.`);
+    });
+  }
+
+  function remove() {
+    const { source } = dialog;
+    setDialogError("");
+    perform(async () => {
+      try {
+        await request(endpoint(source.id, "remove"), { revision: source.revision });
+      } catch (error) {
+        setDialogError(error.message);
+        if (error.status === 409) {
+          const latest = await request(endpoint(source.id));
+          setDialog({ mode: "remove", source: latest });
+        }
+        return;
+      }
+      close();
+      await onChanged();
+      setStatus(`Removed ${source.name}.`);
+    });
+  }
+
+  const catalogSource = workspace.sources.find(item => item.id === catalogId);
+  const source = dialog?.source;
+  const editing = dialog?.mode === "edit";
+  return <div className="panels">
+    <section className="panel">
+      <div className="row-between">
+        <h2 className="text-headline-medium">Connect a database</h2>
+        <div className="flex flex-wrap gap-2">
+          {workspace.csvEnabled && <Button variant="secondary" size="small" onClick={() => setShowImport(true)} disabled={busy}>Upload CSV</Button>}
+          <Button variant="secondary" size="small" onClick={demoForm} disabled={busy}>Use demo PostgreSQL</Button>
+        </div>
+      </div>
+      <form onSubmit={connect} className="flex flex-col gap-4">
+        <ConnectionFields connection={connection} setConnection={setConnection} disabled={busy} />
+        <Button type="submit" className="self-start" disabled={busy}>Test and connect</Button>
+      </form>
+    </section>
+    <section className="panel">
+      <h2 className="text-headline-medium">Connected sources</h2>
+      {workspace.metadataSyncSeconds && <p className="text-body-regular text-text-secondary">
+        Metadata sync runs every {workspace.metadataSyncSeconds % 60 === 0 ?
+          `${workspace.metadataSyncSeconds / 60} minutes` : `${workspace.metadataSyncSeconds} seconds`}.
+      </p>}
+      {workspace.sources.length ? workspace.sources.map(source => <article key={source.id} className="question-row flex-col items-start">
+        <div className="flex items-center gap-2"><Database size={16} aria-hidden /> <h3 className="text-body-medium">{source.name}</h3><span className="text-caption-1-regular text-text-secondary">{engineLabel(source.engine)}{source.restricted ? " · Scoped role" : ""}</span></div>
+        <MetadataStatus source={source} />
+        <div className="flex flex-wrap gap-2">
+          {source.managed !== "csv" && <Button size="small" variant="secondary" leadingIcon={Pencil} disabled={busy}
+            onClick={() => open(source.id, "edit")}>Edit</Button>}
+          <Button size="small" variant="secondary" leadingIcon={RefreshCw} disabled={busy}
+            onClick={() => retest(source.id)}>Retest</Button>
+          <Button size="small" variant="secondary" disabled={busy} onClick={() => sync(source)}>Sync now</Button>
+          <Button size="small" variant="secondary" disabled={busy} onClick={() => setCatalogId(source.id)}>Catalog</Button>
+          {source.managed !== "csv" && <Button size="small" variant="ghost" leadingIcon={Trash2} disabled={busy}
+            onClick={() => open(source.id, "remove")}>Remove</Button>}
+        </div>
+      </article>) : <p className="text-body-regular text-text-secondary">No sources connected.</p>}
+    </section>
+    {showImport && <CsvImport onClose={() => setShowImport(false)} onImported={onImported} />}
+    {catalogSource && <SourceCatalog source={catalogSource} request={request} onClose={() => setCatalogId(null)} />}
+    {source && <Modal isOpen onOpenChange={open => { if (!open && !busy) close(); }}
+      isDismissable={!busy} isKeyboardDismissDisabled={busy} size="lg">
+      <ModalHeader title={editing ? `Edit ${source.name}` : `Remove ${source.name}?`} description={editing
+        ? "DataMoon tests these settings before saving. Existing charts and grants stay attached to this connection."
+        : source.dependencies.length ? "This connection is used by saved charts or models and cannot be removed."
+          : "This removes the connection and its access grants from DataMoon. Your database stays intact."} />
+      <ModalBody>
+        {editing ? <form id="edit-connection" onSubmit={update} className="flex flex-col gap-4">
+          <ConnectionFields connection={draft} setConnection={setDraft} disabled={busy} editing
+            replacePassword={replacePassword} setReplacePassword={setReplacePassword} />
+        </form> : <DependencyList charts={source.dependencies} />}
+        {dialogError && <p role="alert" className="mt-4 text-body-regular text-text-error-primary">{dialogError}</p>}
+      </ModalBody>
+      <ModalFooter>
+        <Button variant="secondary" onClick={close} disabled={busy}>{!editing && source.dependencies.length ? "Close" : "Cancel"}</Button>
+        {editing ? <Button type="submit" form="edit-connection" disabled={busy}>Test and save</Button> :
+          source.dependencies.length === 0 && <Button variant="danger" onClick={remove} disabled={busy}>Remove connection</Button>}
+      </ModalFooter>
+    </Modal>}
+  </div>;
+}
