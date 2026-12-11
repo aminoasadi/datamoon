@@ -1,3 +1,4 @@
+import { WorkspaceToolbar } from "./workspace-toolbar";
 import { MetricSources } from "./metric-source";
 import { dbtMetricDrafts } from "../../../packages/dbt-metric-drafts.mjs";
 import React, { useEffect, useState } from "react";
@@ -168,9 +169,10 @@ export function Metrics({ sources, request, onOpen, onDashboard, collectionId, d
 
   const columnOptions = columns.map(value => [value, value]);
   return <div className="flex flex-col gap-4">
-    {sources.length ? <Choice label="Data source" value={source} options={sources.map(item => [String(item.id), item.name])}
-      disabled={busy} onChange={value => { setItems([]); resetEditor(); setHistory(null); setError(""); setStatus(""); setPreviewId(null); setCategory(""); setPreview(null); setSource(value); }} />
-      : <p>No PostgreSQL sources are available.</p>}
+    {sources.length ? <WorkspaceToolbar label={t("Metric source")}>
+      <Choice label={t("Data source")} value={source} options={sources.map(item => [String(item.id), item.name])}
+        disabled={busy} onChange={value => { setItems([]); resetEditor(); setHistory(null); setError(""); setStatus(""); setPreviewId(null); setCategory(""); setPreview(null); setSource(value); }} />
+    </WorkspaceToolbar> : <p>{t("No PostgreSQL sources are available.")}</p>}
     {error && <p className="notice" role="alert">{errorText(error)}</p>}
     {status && <p role="status">{t(status)}</p>}
     {source && !compact && <form className="panel" onSubmit={save}>

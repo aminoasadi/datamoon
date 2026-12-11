@@ -1,3 +1,6 @@
+import { DashboardActions, WorkspaceToolbar } from "./workspace-toolbar";
+import { cx } from "@/utils/cx";
+import { RiCalendarScheduleLine, RiLink, RiShieldKeyholeLine } from "@remixicon/react";
 import { BackgroundQueries } from "./background-queries";
 import { DashboardSharing, SharedDashboard } from "./dashboard-sharing";
 import { WorkspaceTimeZone } from "./workspace-time";
@@ -19,7 +22,7 @@ import { Metrics } from "./metrics";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ChartNoAxesColumn, ArrowUpRight, Play, Link2, Sparkles } from "lucide-react";
+import { ChartNoAxesColumn, ArrowUpRight, Play, Sparkles } from "lucide-react";
 import { Bar, BarChart, Line, LineChart, CartesianGrid, ResponsiveContainer, XAxis, YAxis, Tooltip } from "recharts";
 import { Button } from "@/components/base/buttons/button";
 import { Breadcrumb, BreadcrumbItem } from "@/components/base/breadcrumb/breadcrumb";
@@ -278,9 +281,9 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
   const admin = user.role === "admin";
   const author = user.role !== "viewer";
   const activeCollection = workspace.collections.find(collection => String(collection.id) === collectionId);
-  const canAddChart = Boolean(activeCollection && !activeCollection.privateUpload && workspace.sources.length);
   const collectionDashboards = (workspace.dashboards ?? []).filter(dashboard => dashboard.collectionId === activeCollection?.id);
   const dashboardMissing = dashboardId != null && !collectionDashboards.some(dashboard => dashboard.id === dashboardId);
+  const canAddChart = Boolean(activeCollection && !dashboardMissing && !activeCollection.privateUpload && workspace.sources.length);
   const collectionQuestions = workspace.questions.filter(question => question.collectionId === activeCollection?.id);
   const [sourceId, setSourceId] = useState(() => initialSource ? String(initialSource.id) : "");
   const [tables, setTables] = useState([]);
@@ -670,7 +673,7 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
   const savedQuestions = (<section className="panel">
             <h2 className="text-headline-medium">{t("Saved questions")}</h2>
             {collectionQuestions.length ? collectionQuestions.map(question => <div className="question-row" key={question.id}>
-              <div><div className="text-body-medium">{question.name}</div>
+              <div className="min-w-0 break-words"><div className="text-body-medium"><bdi>{question.name}</bdi></div>
                 <div className="text-caption-1-regular text-text-secondary">{t(question.isVisual ? "Visual query" : "SQL query")}</div></div>
               <div className="flex flex-wrap gap-2">
                 {!question.isVisual && <Button size="small" variant="secondary" disabled={busy}
@@ -734,7 +737,7 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
       renderFooter={collapsed => <AccountMenu user={user} simple={simple} collapsed={collapsed}
         busy={modeBusy || busy} onSwitch={onSwitchMode} onSettings={onAccountSettings}
         onSignOut={() => perform(async () => { await request("logout", {}); onSignOut(); })} />} />
-    <main id="workspace-main" tabIndex={-1} className={page === "Dashboard" ? `dashboard-main${dockedChatVisible ? " dashboard-with-chat" : ""}` : undefined}>
+    <main id="workspace-main" tabIndex={-1} className={cx("workspace-main", page === "Dashboard" && "dashboard-main", dockedChatVisible && "dashboard-with-chat")}>
       <div className="content">
         <header className="workspace-heading" hidden={page === "AI chat"}>
           <Breadcrumb aria-label={t("Current location")}>
@@ -744,10 +747,14 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
             </BreadcrumbItem>
             <BreadcrumbItem current>{page === "Dashboard" && activeCollection ? <bdi>{activeCollection.name}</bdi> : t(page)}</BreadcrumbItem>
           </Breadcrumb>
-          <div className="row-between">
-            <h1 className="text-title-1-medium">{t(page === "Dashboard" ? "Analytics dashboard" : page)}</h1>
+          <div className="workspace-title-row">
+            <h1 className="text-title-1-medium">
+              {page === "Dashboard" && dashboardId && !dashboardMissing
+                ? <bdi>{collectionDashboards.find(dashboard => dashboard.id === dashboardId)?.name}</bdi>
+                : t(page === "Dashboard" ? "Analytics dashboard" : page)}
+            </h1>
             {page === "Dashboard" && simple && (workspace.csvEnabled || (author && (canAddChart || !showDockedChat))) &&
-              <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
+              <div className="workspace-heading-actions">
                 {author && canAddChart && <Button variant="primary" size="small" leadingIcon={RiAddLine}
                   disabled={busy || dashboardLoading} onClick={() => setShowSimpleChart(true)}>{t("Add chart")}</Button>}
                 {workspace.csvEnabled && <Button variant={author && canAddChart ? "secondary" : "primary"} size="small"
@@ -757,7 +764,7 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
                   aria-expanded={false} onClick={openDockedChat} />}
               </div>}
             {page === "Dashboard" && !simple && author && (workspace.sources.length > 0 || admin) &&
-              <div className="ms-auto flex flex-wrap items-center gap-2">
+              <div className="workspace-heading-actions">
                 <Button variant={canAddChart ? "secondary" : "primary"} size="small" leadingIcon={RiAddLine}
                   disabled={busy} onClick={startQuestion}>
                   {t(workspace.sources.length ? "New question" : "Connect a database")}
@@ -797,7 +804,7 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
         {status && <p className="notice text-body-regular" role="status">{t(status)}</p>}
 
         {modeError && <p role="alert" className="notice">{errorText(modeError)}</p>}
-        {simple && author && canAddChart && !dashboardMissing && showSimpleChart && <SimpleDatabaseChart key={`${activeCollection.id}:${dashboardId}`}
+        {simple && author && canAddChart && showSimpleChart && <SimpleDatabaseChart key={`${activeCollection.id}:${dashboardId}`}
           sources={workspace.sources} initialSourceId={sourceId} collection={activeCollection} dashboardId={dashboardId} request={request} Chart={Chart}
           onClose={() => setShowSimpleChart(false)} onSaved={() => {
             setShowSimpleChart(false);
@@ -870,9 +877,22 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
         {page === "Access" && admin && <AccessPanel request={request} perform={perform} busy={busy}
           refreshWorkspace={loadWorkspace} setStatus={setStatus} setError={setError} />}
         {["Dashboard", "Visual builder", "SQL questions"].includes(page) && workspace.collections.length > 0 &&
-          <div className={page === "Dashboard" ? "row-between dashboard-toolbar" : "row-between"}>
+          <WorkspaceToolbar label={t(page === "Dashboard" ? "Dashboard context" : "Save destination")}
+            actions={page === "Dashboard" && activeCollection && !activeCollection.privateUpload &&
+              <DashboardActions label={t("Dashboard actions")} busy={busy} groups={[
+                [author && { label: t("New dashboard"), icon: RiAddLine, run: () => promptDashboardName("dashboard") }],
+                [!dashboardMissing && { label: t(selectedView ? "Copy view link" : "Copy dashboard link"), icon: RiLink,
+                  run: () => perform(async () => {
+                    await navigator.clipboard.writeText(dashboardLink(activeCollection.id, dashboardId, selectedView?.id));
+                    setStatus(selectedView ? "Dashboard view link copied." : "Dashboard link copied.");
+                  }) },
+                !dashboardMissing && admin && { label: t("Dashboard access and sharing"), icon: RiShieldKeyholeLine,
+                  run: () => setShowDashboardSharing(true) },
+                !dashboardMissing && !simple && workspace.emailSchedulesEnabled && { label: t("Scheduled reports"), icon: RiCalendarScheduleLine,
+                  run: () => setShowEmailSchedules(true) }],
+              ]} />}>
             <Select label={t("Collection")} selectedKey={activeCollection ? collectionId : null}
-              placeholder={t("Select a collection")} isDisabled={busy} className="min-w-0"
+              placeholder={t("Select a collection")} isDisabled={busy} className="workspace-context-field"
               triggerClassName="w-full" popoverClassName="min-w-(--trigger-width)"
               onSelectionChange={key => { if (key != null && key !== collectionId) changeCollection(key); }}>
               {workspace.collections.map(({ id, name }) => (
@@ -880,20 +900,14 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
               ))}
             </Select>
             {activeCollection && !activeCollection.privateUpload && <Select label={t("Dashboard")}
+              className="workspace-context-field" triggerClassName="w-full"
               selectedKey={dashboardMissing ? null : String(dashboardId ?? "default")}
               placeholder={t("Select a dashboard")} isDisabled={busy}
               onSelectionChange={key => { if (key != null) changeDashboard(key === "default" ? null : Number(key)); }}>
               <SelectItem id="default">{t("Default dashboard")}</SelectItem>
               {collectionDashboards.map(dashboard => <SelectItem key={dashboard.id} id={String(dashboard.id)} textValue={dashboard.name}><bdi>{dashboard.name}</bdi></SelectItem>)}
             </Select>}
-            {page === "Dashboard" && author && activeCollection && !activeCollection.privateUpload &&
-              <Button variant="secondary" disabled={busy} onClick={() => promptDashboardName("dashboard")}>{t("New dashboard")}</Button>}
-            {page === "Dashboard" && activeCollection && !dashboardMissing && !activeCollection.privateUpload && <Button variant="secondary" leadingIcon={Link2} disabled={busy}
-              onClick={() => perform(async () => {
-                await navigator.clipboard.writeText(dashboardLink(activeCollection.id, dashboardId, selectedView?.id));
-                setStatus(selectedView ? "Dashboard view link copied." : "Dashboard link copied.");
-              })}>{t(selectedView ? "Copy view link" : "Copy dashboard link")}</Button>}
-          </div>}
+          </WorkspaceToolbar>}
         {["Dashboard", "Visual builder", "SQL questions"].includes(page) && !activeCollection &&
           <p className="notice text-body-regular">{t(collectionId ? "You do not have access to this collection." : "You do not have access to any collections.")}</p>}
 
@@ -911,7 +925,7 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
 
         {!simple && author && <div hidden={page !== "AI chat"}>{chatPanel}</div>}
 
-        {page === "SQL questions" && author && <div className="panels">
+        {page === "SQL questions" && author && <div className="workspace-page-stack">
           <section className="panel">
             <div className="row-between">
               <h2 className="text-headline-medium">{t("SQL editor")}</h2>
@@ -923,16 +937,21 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
                 }}>{t("Models")}</Button>
               </div>
             </div>
-            <label className="flex flex-col gap-2 text-body-medium">{t("Source")}<select className="field" value={sourceId}
-              onChange={event => {
-                const value = event.target.value;
-                chooseSqlSource(value, workspace.sources.find(source => String(source.id) === value)?.engine);
-              }}>
-              <option value="">{t("Select a source")}</option>
-              {workspace.sources.map(source => <option value={source.id} key={source.id}>{source.name} · {engineLabel(source.engine)}</option>)}
-            </select></label>
-            {!!tables.length && <div className="flex flex-wrap gap-2" aria-label={t("Available tables")}>
-              {tables.map(table => <code className="table-chip text-caption-1-regular" key={JSON.stringify(table)}>{table.schema}.{table.name}</code>)}</div>}
+            <Select label={t("Source")} className="workspace-context-field" triggerClassName="w-full"
+              selectedKey={sourceId || null} placeholder={t("Select a source")} isDisabled={busy}
+              onSelectionChange={value => { if (value != null) chooseSqlSource(value, workspace.sources.find(source => String(source.id) === value)?.engine); }}>
+              {workspace.sources.map(source => <SelectItem id={String(source.id)} key={source.id} textValue={`${source.name} · ${engineLabel(source.engine)}`}>
+                <bdi>{source.name}</bdi> · {engineLabel(source.engine)}
+              </SelectItem>)}
+            </Select>
+            {!!tables.length && <details className="builder-advanced">
+              <summary className="text-body-medium">{t("Available tables")} · {tables.length}</summary>
+              <div className="builder-section">
+                <div className="flex flex-wrap gap-2">
+                  {tables.map(table => <code className="table-chip text-caption-1-regular" key={JSON.stringify(table)}>{table.schema}.{table.name}</code>)}
+                </div>
+              </div>
+            </details>}
             <Textarea ref={sqlEditor} label={t("SQL query")} rows={9} className="sql-field" value={sql} onChange={changeSql}
               hint={nonPostgresSource ? "Use the source engine’s SQL syntax and named parameters such as {{category}}."
                 : "Use named parameters such as {{category}}, or use $1, $2, and $3 for the legacy dashboard bindings."} />
@@ -976,16 +995,16 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
           {savedQuestions}
         </div>}
 
-        {page === "Visual builder" && author && <div className="panels">
+        {page === "Visual builder" && author && <div className="workspace-page-stack">
+          <VisualQuery sources={workspace.sources} sourceId={sourceId} setSourceId={value => { setSourceId(value); setPreview(null); }}
+            tables={tables} catalogVersion={catalogVersion} collectionId={dashboardMissing ? null : activeCollection?.id} dashboardId={dashboardId} request={request} perform={perform} busy={busy} Chart={Chart}
+            initialChartType={initialVisualChart} onSaved={finishSave} />
           {activeCollection && !dashboardMissing && postgresSources.length > 0 &&
             <details className="panel col-span-full">
               <summary className="text-body-medium">{t("Use a saved metric")}</summary>
               <Metrics key={activeCollection.id} sources={postgresSources} request={request} compact
                 collectionId={activeCollection.id} dashboardId={dashboardId} onDashboard={() => finishSave(true)} />
             </details>}
-          <VisualQuery sources={workspace.sources} sourceId={sourceId} setSourceId={value => { setSourceId(value); setPreview(null); }}
-            tables={tables} catalogVersion={catalogVersion} collectionId={dashboardMissing ? null : activeCollection?.id} dashboardId={dashboardId} request={request} perform={perform} busy={busy} Chart={Chart}
-            initialChartType={initialVisualChart} onSaved={finishSave} />
           {savedQuestions}
         </div>}
 
@@ -1006,28 +1025,8 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
           </form>
         </Modal>}
         {page === "Dashboard" && activeCollection && !dashboardMissing && <div className="flex flex-col gap-5">
-          {!activeCollection.privateUpload && (savedViews.length > 0 || selectedView || appliedDashboardFilters) &&
-            <div className="flex flex-wrap items-end gap-3">
-              {(savedViews.length > 0 || selectedView) && <Select label={t("Saved views")} placeholder={t("Choose a saved view")}
-                selectedKey={selectedView?.id ?? null} isDisabled={busy || dashboardLoading}
-                onSelectionChange={key => { if (key && key !== selectedView?.id) openDashboardView(key); }}>
-                {(selectedView && !savedViews.some(view => view.id === selectedView.id) ? [selectedView, ...savedViews] : savedViews)
-                  .map(view => <SelectItem key={view.id} id={view.id} textValue={view.name}><bdi>{view.name}</bdi></SelectItem>)}
-              </Select>}
-              <Button variant="secondary" disabled={busy || dashboardLoading || !appliedDashboardFilters}
-                onClick={() => promptDashboardName("view")}>{t("Save filtered view")}</Button>
-            </div>}
-          {simple && admin && workspace.csvEnabled && <FileReplacement key={activeCollection.id} collectionId={activeCollection.id}
-            request={request} busy={busy} setStatus={setStatus} onRefresh={() => refreshDashboard(crossFilter, true)} />}
-          {simple && admin && workspace.csvEnabled && <SheetRefresh key={activeCollection.id} collectionId={activeCollection.id}
-            request={request} googleReturn={googleReturn} busy={busy} perform={perform} setStatus={setStatus}
-            onRefresh={() => refreshDashboard(crossFilter, true)} />}
-          {admin && !activeCollection.privateUpload && <Button variant="secondary" size="small" className="self-start"
-            onClick={() => setShowDashboardSharing(true)}>{t("Dashboard access and sharing")}</Button>}
           {showDashboardSharing && admin && <DashboardSharing collectionId={activeCollection.id} dashboardId={dashboardId}
             request={request} sources={workspace.sources} onClose={() => setShowDashboardSharing(false)} />}
-          {!simple && workspace.emailSchedulesEnabled && !activeCollection.privateUpload && <Button variant="secondary" size="small" className="self-start"
-            onClick={() => setShowEmailSchedules(true)}>{t("Scheduled reports")}</Button>}
           {showEmailSchedules && <EmailSchedules collectionId={activeCollection.id} dashboardId={dashboardId} appliedFilters={appliedDashboardFilters}
             questions={collectionQuestions.filter(question => !question.dashboardId)}
             request={request} onClose={() => setShowEmailSchedules(false)} />}
@@ -1036,7 +1035,25 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
               loading={dashboardLoading} setStatus={setStatus}
               start={start} setStart={setStart} end={end} setEnd={setEnd} relativeRange={relativeRange} setRelativeRange={setRelativeRange} category={category} setCategory={setCategory}
               parameterFilters={parameterFilters} setParameterFilters={setParameterFilters}
+              dataTools={simple && admin && workspace.csvEnabled && <div className="dashboard-data-actions">
+                <FileReplacement key={`file:${activeCollection.id}`} collectionId={activeCollection.id}
+                  request={request} busy={busy} setStatus={setStatus} onRefresh={() => refreshDashboard(crossFilter, true)} />
+                <SheetRefresh key={`sheet:${activeCollection.id}`} collectionId={activeCollection.id}
+                  request={request} googleReturn={googleReturn} busy={busy} perform={perform} setStatus={setStatus}
+                  onRefresh={() => refreshDashboard(crossFilter, true)} />
+              </div>}
               exportFilters={appliedDashboardFilters}
+              viewControls={editing => !activeCollection.privateUpload && <>
+                {(savedViews.length > 0 || selectedView) && <Select aria-label={t("Saved views")} placeholder={t("Saved views")}
+                  selectedKey={selectedView?.id ?? null} isDisabled={busy || dashboardLoading || editing}
+                  onSelectionChange={key => { if (key && key !== selectedView?.id) openDashboardView(key); }}>
+                  {(selectedView && !savedViews.some(view => view.id === selectedView.id) ? [selectedView, ...savedViews] : savedViews)
+                    .map(view => <SelectItem key={view.id} id={view.id} textValue={view.name}><bdi>{view.name}</bdi></SelectItem>)}
+                </Select>}
+                <Button type="button" variant="secondary" size="small"
+                  disabled={busy || dashboardLoading || editing || !appliedDashboardFilters}
+                  onClick={() => promptDashboardName("view")}>{t("Save filtered view")}</Button>
+              </>}
               crossFilter={crossFilter} onCrossFilter={value => perform(() => refreshDashboard(value))}
               applyFilters={applyFilters} onClearFilters={clearDashboardFilters} refresh={refreshDashboard} onRefreshData={workspace.queryCacheSeconds > 0
                 ? () => perform(() => refreshDashboard(crossFilter, true)) : undefined} Chart={Chart}

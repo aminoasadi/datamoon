@@ -38,7 +38,7 @@ export function ApplicationLogs({ request }) {
   }
 
   return <section className="panel">
-    <form onSubmit={search} className="flex flex-wrap items-end gap-3" aria-label={t("Log filters")}>
+    <form onSubmit={search} className="workspace-form-toolbar" aria-label={t("Log filters")}>
       <Choice label={t("Level")} value={level} options={levels.map(([id, label]) => [id, t(label)])} onChange={setLevel} />
       <Choice label={t("Time range")} value={hours} options={windows.map(([id, label]) => [id, t(label)])} onChange={setHours} />
       <Input label={t("Request ID")} value={requestId} onChange={setRequestId} maxLength={36} />

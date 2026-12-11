@@ -1,4 +1,12 @@
 export const persianCopy = {
+  "Dashboard context": "محدودهٔ داشبورد",
+  "Dashboard actions": "عملیات داشبورد",
+  "Save destination": "مقصد ذخیره",
+  "Job controls": "کنترل کارها",
+  "Dependency filters": "فیلتر وابستگی‌ها",
+  "Browse source": "مرور منبع داده",
+  "Metric source": "منبع سنجه",
+  "No PostgreSQL sources are available.": "منبع PostgreSQL در دسترس نیست.",
   "Scheduled reports": "گزارش‌های زمان‌بندی‌شده",
   "Schedule a filtered dashboard report or a query alert.": "ارسال گزارش فیلترشدهٔ داشبورد یا هشدار کوئری را زمان‌بندی کنید.",
   "Dashboard report": "گزارش داشبورد",

@@ -1,6 +1,7 @@
+import { WorkspaceToolbar } from "./workspace-toolbar";
 import React, { useEffect, useState } from "react";
 import { useWorkspaceLanguage } from "./workspace-language";
-import { ArrowRight, Database, Search, Table2 } from "lucide-react";
+import { ArrowRight, Search, Table2 } from "lucide-react";
 import { Button } from "@/components/base/buttons/button";
 import { Input } from "@/components/base/input/input";
 import { ChartTable } from "./chart-table";
@@ -192,17 +193,15 @@ function SourceSchema({ source, request, refreshWorkspace }) {
 }
 
 export function SchemaViewer({ sources, request, refreshWorkspace }) {
+  const { t } = useWorkspaceLanguage();
   const [sourceId, setSourceId] = useState("");
   const source = sources.find(item => String(item.id) === sourceId) ?? sources[0];
   return <div className="flex flex-col gap-4">
     {source ? <>
-      <div className="row-between">
-        <Choice label="Data source" value={String(source.id)} options={sources.map(item => [String(item.id), item.name])}
-          onChange={setSourceId} />
-        <p className="flex items-center gap-2 text-caption-1-medium text-text-secondary">
-          <Database size={15} aria-hidden="true" />{engineLabel(source.engine)}
-        </p>
-      </div>
+      <WorkspaceToolbar label={t("Browse source")}>
+        <Choice label={t("Data source")} value={String(source.id)}
+          options={sources.map(item => [String(item.id), `${item.name} · ${engineLabel(item.engine)}`])} onChange={setSourceId} />
+      </WorkspaceToolbar>
       <SourceSchema key={source.id} source={source} request={request} refreshWorkspace={refreshWorkspace} />
     </> : <p className="notice" role="status">No data sources are available to your account.</p>}
   </div>;

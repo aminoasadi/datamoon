@@ -136,7 +136,7 @@ function FilterLookup({ label, result, value, disabled, onChange, emptyLabel }) 
 }
 
 export function DashboardFilters({ author, collectionId, dashboardId, sources, customFilters, request, busy, editing,
-  start, setStart, end, setEnd, relativeRange, setRelativeRange, category, setCategory, parameterFilters, setParameterFilters, applyFilters, onClearFilters, onRefreshData }) {
+  start, setStart, end, setEnd, relativeRange, setRelativeRange, category, setCategory, parameterFilters, setParameterFilters, applyFilters, onClearFilters, onRefreshData, viewControls }) {
   const { t, errorText } = useWorkspaceLanguage();
   const [links, setLinks] = useState(null);
   const [error, setError] = useState("");
@@ -223,32 +223,44 @@ export function DashboardFilters({ author, collectionId, dashboardId, sources, c
   }
 
   return <>
-    <form className="panel filters" aria-label={t("Dashboard filters")} onSubmit={applyFilters}>
-      <Choice label={t("Date range")} value={relativeRange} onChange={setRelativeRange} disabled={busy || editing}
-        options={[["custom", t("Custom dates")], ["last7", t("Last 7 days")],
-          ["last30", t("Last 30 days")], ["last90", t("Last 90 days")]]} />
-      {relativeRange === "custom" && <>
-        <Input label={t("Start date")} type="date" value={start} onChange={setStart} isDisabled={editing} />
-        <Input label={t("End date")} type="date" value={end} onChange={setEnd} isDisabled={editing} />
-      </>}
-      {lookup("category", t("Category")) ?? <Input label={t("Category")} type="text" leadingIcon={RiFilter3Line}
-        placeholder={t("All categories")} value={category} onChange={value => changeFilter("category", value)}
-        maxLength={500} isDisabled={editing} />}
-      {[...customFilters.values()].map(({ key, name, type }) => {
-        const label = `${name} (${type})`;
-        const value = valueOf(key);
-        const disabled = busy || editing;
-        return lookup(key, label) ?? (type === "boolean" ? <Choice key={key} label={label}
-          value={value || "none"} disabled={disabled} options={[["none", t("Use default")], ["true", "True"], ["false", "False"]]}
-          onChange={next => changeFilter(key, next === "none" ? "" : next)} /> :
-          <Input key={key} label={label} value={value} type={type === "date" ? "date" : "text"} maxLength={2000}
-            isDisabled={disabled} onChange={next => changeFilter(key, next)} />);
-      })}
-      <Button type="submit" disabled={busy || editing}>{t(busy && !editing ? "Applying…" : "Apply filters")}</Button>
-      <Button type="button" variant="secondary" disabled={busy || editing} onClick={onClearFilters}>{t("Clear filters")}</Button>
-      {onRefreshData && <Button type="button" variant="secondary" disabled={busy || editing} onClick={onRefreshData}>{t("Refresh data")}</Button>}
-      {author && <Button type="button" variant="secondary" disabled={busy || editing || !links}
-        onClick={() => setManage(true)}>{t("Linked filters")}</Button>}
+    <form className="panel dashboard-filter-panel" aria-label={t("Dashboard filters")} onSubmit={applyFilters}>
+      <div className="dashboard-filter-header">
+        <h2 className="text-headline-medium">{t("Dashboard filters")}</h2>
+        {viewControls && <div className="dashboard-view-actions">{viewControls}</div>}
+      </div>
+      <div className="dashboard-filter-fields">
+        <Choice label={t("Date range")} value={relativeRange} onChange={setRelativeRange} disabled={busy || editing}
+          options={[["custom", t("Custom dates")], ["last7", t("Last 7 days")],
+            ["last30", t("Last 30 days")], ["last90", t("Last 90 days")]]} />
+        {relativeRange === "custom" && <>
+          <Input label={t("Start date")} type="date" value={start} onChange={setStart} isDisabled={busy || editing} />
+          <Input label={t("End date")} type="date" value={end} onChange={setEnd} isDisabled={busy || editing} />
+        </>}
+        {lookup("category", t("Category")) ?? <Input label={t("Category")} type="text" leadingIcon={RiFilter3Line}
+          placeholder={t("All categories")} value={category} onChange={value => changeFilter("category", value)}
+          maxLength={500} isDisabled={busy || editing} />}
+        {[...customFilters.values()].map(({ key, name, type }) => {
+          const label = `${name} (${type})`;
+          const value = valueOf(key);
+          const disabled = busy || editing;
+          return lookup(key, label) ?? (type === "boolean" ? <Choice key={key} label={label}
+            value={value || "none"} disabled={disabled} options={[["none", t("Use default")], ["true", "True"], ["false", "False"]]}
+            onChange={next => changeFilter(key, next === "none" ? "" : next)} /> :
+            <Input key={key} label={label} value={value} type={type === "date" ? "date" : "text"} maxLength={2000}
+              isDisabled={disabled} onChange={next => changeFilter(key, next)} />);
+        })}
+      </div>
+      <div className="dashboard-filter-footer">
+        <div className="flex flex-wrap items-center gap-2">
+          {onRefreshData && <Button type="button" variant="ghost" size="small" disabled={busy || editing} onClick={onRefreshData}>{t("Refresh data")}</Button>}
+          {author && <Button type="button" variant="ghost" size="small" disabled={busy || editing || !links}
+            onClick={() => setManage(true)}>{t("Linked filters")}</Button>}
+        </div>
+        <div className="dashboard-filter-submit">
+          <Button type="button" variant="secondary" size="small" disabled={busy || editing} onClick={onClearFilters}>{t("Clear filters")}</Button>
+          <Button type="submit" size="small" disabled={busy || editing}>{t(busy && !editing ? "Applying…" : "Apply filters")}</Button>
+        </div>
+      </div>
     </form>
     {error && <p role="alert" className="text-body-regular text-text-error-primary">{errorText(error)}</p>}
     {manage && <LinkEditor collectionId={collectionId} dashboardId={dashboardId} sources={sources} filters={names} links={links}

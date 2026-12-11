@@ -1,3 +1,4 @@
+import { WorkspaceToolbar } from "./workspace-toolbar";
 import React, { useEffect, useState } from "react";
 import { useWorkspaceLanguage } from "./workspace-language";
 import { Input } from "@/components/base/input/input";
@@ -33,13 +34,12 @@ export function DependencyDiagnostics({ request, studio = false }) {
     <p className="text-body-regular text-text-secondary">
       Checks saved SQL references to models and snippets, and visual query tables against synced metadata.
     </p>
-    <div className="row-between">
-      <Choice label={t("Show")} options={[["issues", "Needs attention"], ["all", "All tracked dependencies"]]} value={scope} onChange={setScope} />
-      <Button variant="secondary" disabled={busy} onClick={() => {
-        setError(""); setBusy(true); setRefresh(value => value + 1);
-      }}>{t("Refresh diagnostics")}</Button>
-    </div>
-    {studio && <Input label={t("Find a question or dependency")} value={search} onChange={setSearch} />}
+    <WorkspaceToolbar label={t("Dependency filters")} actions={<Button variant="secondary" disabled={busy} onClick={() => {
+      setError(""); setBusy(true); setRefresh(value => value + 1);
+    }}>{t("Refresh diagnostics")}</Button>}>
+      <Choice label={t("Show")} options={[["issues", t("Needs attention")], ["all", t("All tracked dependencies")]]} value={scope} onChange={setScope} />
+      {studio && <Input label={t("Find a question or dependency")} value={search} onChange={setSearch} />}
+    </WorkspaceToolbar>
     {error && <p role="alert" className="notice">{errorText(error)}</p>}
     {busy ? <p role="status">{t("Checking dependencies…")}</p> : displayed?.length
       ? <ChartTable translateColumns name={t("Saved question dependencies")} result={{ columns: ["Question", "Collection", "Type", "Dependency", "Status"],

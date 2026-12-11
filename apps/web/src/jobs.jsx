@@ -1,3 +1,4 @@
+import { WorkspaceToolbar } from "./workspace-toolbar";
 import { useWorkspaceTime } from "./workspace-time";
 import { useWorkspaceLanguage } from "./workspace-language";
 import React, { useEffect, useState } from "react";
@@ -67,10 +68,10 @@ export function Jobs({ request, alertsOnly = false, modelsOnly = false }) {
 
   const selected = records => records.filter(record => modelsOnly ? Boolean(record.model) : kind === "all" || record.kind === kind);
   return <>
-    <div className="row-between">
-      {!alertsOnly && !modelsOnly && <Choice label={t("Job type")} options={[["all", "All jobs"], ...types]} value={kind} onChange={setKind} />}
-      <Button variant="secondary" disabled={loading} onClick={() => setReload(value => value + 1)}>{t("Refresh jobs")}</Button>
-    </div>
+    <WorkspaceToolbar label={t("Job controls")} actions={
+      <Button variant="secondary" disabled={loading} onClick={() => setReload(value => value + 1)}>{t("Refresh jobs")}</Button>}>
+      {!alertsOnly && !modelsOnly && <Choice label={t("Job type")} options={[["all", t("All jobs")], ...types]} value={kind} onChange={setKind} />}
+    </WorkspaceToolbar>
     {status && <p role="status">{t(status)}</p>}
     {error && <p role="alert" className="notice text-body-regular">{errorText(error)}</p>}
     {!data ? !error && <p role="status">{t("Loading jobs…")}</p> : <>

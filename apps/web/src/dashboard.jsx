@@ -80,7 +80,7 @@ function DrillRows({ selection, request, onClose }) {
 }
 
 export function Dashboard({ initialTab = "overview", author, collectionId, dashboardId, sources, cards, setCards, request, perform, busy, loading, setStatus,
-  start, setStart, end, setEnd, relativeRange, setRelativeRange, category, setCategory, parameterFilters, setParameterFilters, applyFilters, onClearFilters, refresh, onRefreshData, Chart, emptyState, crossFilter, onCrossFilter, exportFilters }) {
+  start, setStart, end, setEnd, relativeRange, setRelativeRange, category, setCategory, parameterFilters, setParameterFilters, applyFilters, onClearFilters, refresh, onRefreshData, Chart, emptyState, crossFilter, onCrossFilter, exportFilters, viewControls, dataTools }) {
   const { t, locale, isPersian, errorText } = useWorkspaceLanguage();
   const [draft, setDraft] = useState(null);
   const [tabs, setTabs] = useState(null);
@@ -270,13 +270,11 @@ export function Dashboard({ initialTab = "overview", author, collectionId, dashb
   ];
 
   return <>
-    <section aria-label={t("Dashboard overview")} className="dashboard-summary">
-      <StatCards variant="footer" stats={summary} />
-    </section>
     <DashboardFilters author={author} collectionId={collectionId} dashboardId={dashboardId} sources={sources} customFilters={customFilters}
       request={request} busy={busy} editing={Boolean(draft)} start={start} setStart={setStart} end={end} setEnd={setEnd}
       relativeRange={relativeRange} setRelativeRange={setRelativeRange} category={category} setCategory={setCategory} parameterFilters={parameterFilters}
-      setParameterFilters={setParameterFilters} applyFilters={applyFilters} onClearFilters={onClearFilters} onRefreshData={onRefreshData} />
+      setParameterFilters={setParameterFilters} applyFilters={applyFilters} onClearFilters={onClearFilters} onRefreshData={onRefreshData} viewControls={viewControls?.(Boolean(draft))} />
+    {dataTools}
     {crossFilter && <div className="panel row-between">
       <p className="text-body-medium" role="status">{t("Cross-filter")}: {t(crossFilter.filterLabel ?? "Category")} = {crossFilter.value}</p>
       <Button size="small" variant="secondary" disabled={busy || Boolean(draft)}
@@ -284,24 +282,26 @@ export function Dashboard({ initialTab = "overview", author, collectionId, dashb
     </div>}
     {tabs?.length === 0 && <p role="alert" className="text-body-regular text-text-error-primary">{t("Dashboard tabs could not be loaded.")}</p>}
     <Tabs selectedKey={currentTab} onSelectionChange={selectTab} isDisabled={busy}>
-      <div className="row-between dashboard-tabbar">
+      <div className="dashboard-tabbar">
         <div className="min-w-0 flex-1 overflow-x-auto">
           <TabList aria-label={t("Dashboard tabs")}>
             {(tabs?.length ? tabs : [overview]).map(tab => <Tab key={tabKey(tab.id)} id={tabKey(tab.id)}>{tab.id == null ? t(tab.name) : <bdi>{tab.name}</bdi>}</Tab>)}
           </TabList>
         </div>
-        {author && <Button variant="secondary" size="small" disabled={busy || !tabs?.length}
-          onClick={() => { setTabError(""); setNewTabName(""); }}>{t("Add tab")}</Button>}
+        {author && <div className="dashboard-tab-actions">
+          <Button variant="secondary" size="small" disabled={busy || !tabs?.length}
+            onClick={() => { setTabError(""); setNewTabName(""); }}>{t("Add tab")}</Button>
+          {!draft && cards.length > 0 &&
+            <Button variant="secondary" size="small" leadingIcon={Pencil} disabled={busy} onClick={() => setDraft(cards)}>{t("Edit dashboard")}</Button>}
+        </div>}
       </div>
-    {author && cards.length > 0 && <div className="row-between">
-      {draft ? <>
+      {draft && <div className="dashboard-edit-toolbar">
         <p className="text-body-regular text-text-secondary">{t("Reorder or resize cards, or move them to another tab.")}</p>
-        <div className="flex gap-2">
-          <Button variant="secondary" disabled={busy} onClick={() => { setDraft(null); setBinding(null); }}>{changed ? "Discard layout changes" : "Done editing"}</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" disabled={busy} onClick={() => { setDraft(null); setBinding(null); }}>{t(changed ? "Discard layout changes" : "Done editing")}</Button>
           <Button disabled={busy || !changed} onClick={save}>{t("Save layout")}</Button>
         </div>
-      </> : <Button variant="secondary" leadingIcon={Pencil} disabled={busy} onClick={() => setDraft(cards)}>{t("Edit dashboard")}</Button>}
-    </div>}
+      </div>}
     <TabPanel id={currentTab}>
       {loading && <p className="sr-only" role="status">{t("Loading dashboard charts")}</p>}
       {!loading && !displayed.length && (currentTab === "overview" && emptyState
@@ -383,6 +383,12 @@ export function Dashboard({ initialTab = "overview", author, collectionId, dashb
     </div>
     </TabPanel>
     </Tabs>
+    <details className="dashboard-summary builder-advanced">
+      <summary className="text-body-medium">{t("Dashboard overview")}</summary>
+      <div className="dashboard-summary-grid">
+        <StatCards variant="footer" stats={summary.map(stat => ({ ...stat, label: t(stat.label), hint: t(stat.hint) }))} />
+      </div>
+    </details>
     {newTabName !== null && <Modal isOpen size="sm" onOpenChange={open => { if (!open && !busy) setNewTabName(null); }}>
       <form onSubmit={createTab}>
         <ModalHeader title={t("Add dashboard tab")} />
