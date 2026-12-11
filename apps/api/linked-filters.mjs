@@ -1,4 +1,4 @@
-import { postgresConnector } from "./connectors.mjs";
+import { connectorFor } from "./connectors.mjs";
 import { problem, requireAccess, requireRole, transaction } from "./access.mjs";
 
 const id = { type: "integer", minimum: 1, maximum: 2147483647 };
@@ -10,7 +10,7 @@ const config = `id, source_id AS "sourceId", parent_key AS "parentKey", child_ke
 export function registerLinkedFilters(app, db, post, sourceSettings, requireDashboard, dashboardIdField, hasViewerPolicy) {
   async function lookup(link, value, field) {
     const settings = await sourceSettings(link.sourceId);
-    return postgresConnector(settings).linkedFilterValues(settings, link, value, field);
+    return connectorFor(settings).linkedFilterValues(settings, link, value, field);
   }
 
   app.get("/api/dashboard/linked-filters/:collectionId", {

@@ -132,3 +132,5 @@ export function discoverRelationships(settings, schema, table) {
     return [...relationships].filter(([key]) => !hidden.has(key)).map(([, relationship]) => relationship);
   });
 }
+
+export { discoverVisualFields, executeVisual, linkedFilterValues } from "./visual.mjs";

@@ -3,6 +3,7 @@ import { mysqlDialect, namePattern, sqlReferences } from "./sql-references.mjs";
 
 const casts = { text: "text", number: "numeric", date: "date", boolean: "boolean" };
 const mysqlCasts = { text: null, number: "DECIMAL(65,30)", date: "DATE", boolean: "SIGNED" };
+const clickhouseCasts = { text: "String", number: "Decimal(76, 24)", date: "Date32", boolean: "Bool" };
 const allowedBindings = { text: ["category"], number: [], date: ["start", "end"], boolean: [] };
 
 export const parameterSchema = {
@@ -37,13 +38,14 @@ export function typedValue({ name, type }, defaultValue, label) {
 
 export function prepareSqlParameters(sql, parameters = [], filters = {}, dialect = "postgres") {
   const isMySQL = mysqlDialect(dialect);
-  if (!isMySQL && !parameters.length && !sql.includes("{{")) return null;
+  const isClickHouse = dialect === "clickhouse";
+  if (!isMySQL && !isClickHouse && !parameters.length && !sql.includes("{{")) return null;
   const references = sqlReferences(sql, dialect);
   const named = references.filter(reference => reference.kind === "named");
-  if (isMySQL && references.some(reference => reference.kind === "positional")) {
-    throw problem(400, "Use named SQL parameters on MySQL.");
+  if ((isMySQL || isClickHouse) && references.some(reference => reference.kind === "positional")) {
+    throw problem(400, isClickHouse ? "Use named SQL parameters on ClickHouse." : "Use named SQL parameters on MySQL.");
   }
-  if (!named.length && !parameters.length) return isMySQL ? { sql, values: [] } : null;
+  if (!named.length && !parameters.length) return isMySQL || isClickHouse ? { sql, values: [] } : null;
   if (references.some(reference => reference.kind === "positional")) {
     throw problem(400, "Use named parameters or positional parameters in a query.");
   }
@@ -58,7 +60,7 @@ export function prepareSqlParameters(sql, parameters = [], filters = {}, dialect
     const fallback = typedValue(parameter, parameter.defaultValue, "default");
     const override = binding === "custom" ? filters.custom?.[parameterFilterKey(parameter)] : binding ? filters[binding] : null;
     const value = override == null || override === "" ? fallback : typedValue(parameter, override, "filter value");
-    definitions.set(name, { cast: (isMySQL ? mysqlCasts : casts)[type], binding,
+    definitions.set(name, { cast: (isMySQL ? mysqlCasts : isClickHouse ? clickhouseCasts : casts)[type], binding,
       value: isMySQL && type === "boolean" && value !== null ? Number(value === "true") : value });
   }
 
@@ -80,7 +82,8 @@ export function prepareSqlParameters(sql, parameters = [], filters = {}, dialect
     // A native text marker lets MySQL infer the comparison column's collation.
     const placeholder = isMySQL
       ? (definition.cast ? `CAST(? AS ${definition.cast})` : "?")
-      : `($${indexes.get(name)}::${definition.cast})`;
+      : isClickHouse ? `{dm${indexes.get(name)}:Nullable(${definition.cast})}`
+        : `($${indexes.get(name)}::${definition.cast})`;
     expanded += sql.slice(offset, start) + placeholder;
     offset = end;
   }

@@ -34,7 +34,7 @@ import { VisualQuery } from "./visual-query";
 import { Select, SelectItem } from "@/components/base/select/select";
 import { ChartCardPicker, ChartPicker, ChartSettings } from "./chart-picker";
 import { chartConfigIssue, savedChartOptions, secondaryLabels } from "./chart-data.mjs";
-import { engineLabel, isPostgres } from "./source-engines.mjs";
+import { engineLabel, isPostgres, sqlDialect } from "./source-engines.mjs";
 import { Transforms } from "./transforms";
 import { Connections, DatabaseOnboarding } from "./connections";
 import { Dashboard } from "./dashboard";
@@ -64,7 +64,7 @@ WHERE ($1::date IS NULL OR ordered_at >= $1::date)
 GROUP BY date_trunc('month', ordered_at)
 ORDER BY date_trunc('month', ordered_at);`;
 
-const mysqlSample = "SELECT 1 AS value;";
+const portableSample = "SELECT 1 AS value;";
 
 const adminGroups = [
   ["Data", [["Data sources", RiDatabase2Line], ["Data transforms", RiStackLine]]],
@@ -285,8 +285,8 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
   const [tables, setTables] = useState([]);
   const selectedSource = workspace.sources.find(source => String(source.id) === sourceId);
   const catalogVersion = selectedSource?.catalogVersion;
-  const mysqlSource = Boolean(selectedSource && !isPostgres(selectedSource.engine));
-  const visualSources = workspace.sources.filter(source => isPostgres(source.engine));
+  const nonPostgresSource = Boolean(selectedSource && !isPostgres(selectedSource.engine));
+  const postgresSources = workspace.sources.filter(source => isPostgres(source.engine));
   const [sql, setSql] = useState(sampleSql);
   const [parameters, setParameters] = useState([]);
   const sqlEditor = useRef(null);
@@ -430,8 +430,8 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
 
   useEffect(() => {
     if (!selectedSource) return;
-    setSql(current => current === sampleSql || current === mysqlSample ? (mysqlSource ? mysqlSample : sampleSql) : current);
-  }, [selectedSource?.id, mysqlSource]);
+    setSql(current => current === sampleSql || current === portableSample ? (nonPostgresSource ? portableSample : sampleSql) : current);
+  }, [selectedSource?.id, nonPostgresSource]);
 
   useEffect(() => {
     if (!sourceId) return;
@@ -470,8 +470,8 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
   function chooseSqlSource(value, engine) {
     setSourceId(value);
     setPreview(null);
-    const example = isPostgres(engine) ? sampleSql : mysqlSample;
-    if (sql === sampleSql || sql === mysqlSample) setSql(example);
+    const example = isPostgres(engine) ? sampleSql : portableSample;
+    if (sql === sampleSql || sql === portableSample) setSql(example);
   }
 
   async function connectionCreated(result) {
@@ -776,7 +776,7 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
             <div className="flex flex-col gap-3">
               {questionPicker === "chart" &&
                 <ChartCardPicker value={pickedChart} onChange={setPickedChart} disabled={busy} />}
-              {visualSources.length > 0 && <Button variant="secondary"
+              {workspace.sources.length > 0 && <Button variant="secondary"
                 disabled={questionPicker === "chart" && (!pickedChart || Boolean(secondaryLabels[pickedChart]))}
                 onClick={() => openQuestionEditor("Visual builder")}>
                 {t("Visual builder")}
@@ -842,7 +842,7 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
         {page === "Application logs" && admin && <ApplicationLogs request={request} />}
         {(page === "People" || page === "Groups") && admin && <PeopleAdmin key={page} page={page} request={request} />}
         {page === "Data Studio" && author && <DataStudio workspace={workspace} admin={admin} navigate={navigate} request={request} />}
-        {page === "Metrics" && author && <Metrics sources={visualSources} request={request}
+        {page === "Metrics" && author && <Metrics sources={postgresSources} request={request}
           collectionId={activeCollection?.id} dashboardId={dashboardMissing ? null : dashboardId}
           onOpen={({ source, metric, sql: metricSql, parameters: metricParameters }) => {
             if (String(metric.collectionId) !== collectionId) changeCollection(String(metric.collectionId));
@@ -933,9 +933,9 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
             {!!tables.length && <div className="flex flex-wrap gap-2" aria-label={t("Available tables")}>
               {tables.map(table => <code className="table-chip text-caption-1-regular" key={JSON.stringify(table)}>{table.schema}.{table.name}</code>)}</div>}
             <Textarea ref={sqlEditor} label={t("SQL query")} rows={9} className="sql-field" value={sql} onChange={changeSql}
-              hint={mysqlSource ? "Use MySQL-compatible syntax and named parameters such as {{category}}."
+              hint={nonPostgresSource ? "Use the source engine’s SQL syntax and named parameters such as {{category}}."
                 : "Use named parameters such as {{category}}, or use $1, $2, and $3 for the legacy dashboard bindings."} />
-            {snippetSelection && <SqlSnippets request={request} dialect={mysqlSource ? "mysql" : "postgres"} selectedSql={sql.slice(snippetSelection.start, snippetSelection.end)}
+            {snippetSelection && <SqlSnippets request={request} dialect={sqlDialect(selectedSource?.engine)} selectedSql={sql.slice(snippetSelection.start, snippetSelection.end)}
               onInsert={reference => insertSqlReference(reference, snippetSelection)} onClose={() => setSnippetSelection(null)} />}
             <details className="builder-advanced">
               <summary className="text-body-medium">SQL parameters{parameters.length ? ` · ${parameters.length} configured` : ""}</summary>
@@ -965,9 +965,8 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
 
         {page === "Visual builder" && author && <div className="panels">
           <div className="col-span-full"><Button variant="secondary" size="small" onClick={() => navigate("Metrics", true)}>{t("Use a saved metric")}</Button></div>
-          {!visualSources.length && <p className="col-span-full notice text-body-regular">Visual builder uses PostgreSQL. Open SQL questions to query MySQL or MariaDB.</p>}
-          <VisualQuery sources={visualSources} sourceId={mysqlSource ? "" : sourceId} setSourceId={value => { setSourceId(value); setPreview(null); }}
-            tables={mysqlSource ? [] : tables} catalogVersion={catalogVersion} collectionId={dashboardMissing ? null : activeCollection?.id} dashboardId={dashboardId} request={request} perform={perform} busy={busy} Chart={Chart}
+          <VisualQuery sources={workspace.sources} sourceId={sourceId} setSourceId={value => { setSourceId(value); setPreview(null); }}
+            tables={tables} catalogVersion={catalogVersion} collectionId={dashboardMissing ? null : activeCollection?.id} dashboardId={dashboardId} request={request} perform={perform} busy={busy} Chart={Chart}
             initialChartType={initialVisualChart} onSaved={finishSave} />
           {savedQuestions}
         </div>}

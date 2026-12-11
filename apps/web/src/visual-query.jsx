@@ -1,3 +1,5 @@
+import { mysqlVisualType } from "../../../packages/visual-column-types.mjs";
+import { isPostgres, sqlDialect } from "./source-engines.mjs";
 import React, { useEffect, useRef, useState } from "react";
 import { useWorkspaceLanguage } from "./workspace-language";
 import { Play, Plus, X, GitMerge } from "lucide-react";
@@ -27,6 +29,8 @@ function remapFields(query, mapField, keepFilter) {
 
 export function VisualQuery({ sources, sourceId, setSourceId, tables, catalogVersion, collectionId, dashboardId, request, perform, busy, onSaved, Chart, initialChartType = "bar" }) {
   const { t, errorText } = useWorkspaceLanguage();
+  const engine = sources.find(source => String(source.id) === sourceId)?.engine;
+  const normalize = column => sqlDialect(engine) === "mysql" ? { ...column, type: mysqlVisualType(column.type) } : column;
   const [picked, setPicked] = useState(null);
   const [query, setQuery] = useState(initial);
   const [baseColumns, setColumns] = useState([]);
@@ -74,10 +78,10 @@ export function VisualQuery({ sources, sourceId, setSourceId, tables, catalogVer
   const withSide = (fields, side, table) => fields.map(field => ({
     ...field, name: `${side}:${field.name}`, label: `${table} · ${field.name}`,
   }));
-  const columns = join ? [
+  const columns = (join ? [
     ...withSide(baseColumns, "base", "Base table"),
     ...withSide(joinedColumns, "joined", "Joined table"),
-  ] : baseColumns;
+  ] : baseColumns).map(normalize);
   const numericColumns = columns.filter(column => numeric.has(column.type));
   const textColumns = columns.filter(column => categoryColumns.has(column.type));
   const dateColumns = columns.filter(column => temporal.has(column.type));
@@ -267,8 +271,8 @@ export function VisualQuery({ sources, sourceId, setSourceId, tables, catalogVer
             onChange={value => change({ dashboardCategory: value === "none" ? "" : value.slice(7) })} disabled={busy} />}
         </div>
       </div>
-      <QueryStages stages={stages} plan={stageTypes} busy={busy} baseReady={Boolean(runnable)}
-        onPreview={previewStage} onChange={next => { setStages(next); setPreview(null); }} />
+      {isPostgres(engine) && <QueryStages stages={stages} plan={stageTypes} busy={busy} baseReady={Boolean(runnable)}
+        onPreview={previewStage} onChange={next => { setStages(next); setPreview(null); }} />}
       </details>
       <Button className="self-start" leadingIcon={Play} onClick={run} disabled={busy || !canRun}>{t("Run visual query")}</Button>
       {stagePreview && <StagePreview preview={stagePreview} close={() => setStagePreview(null)} />}

@@ -1,4 +1,5 @@
 export const persianCopy = {
+  "Use the source engine’s SQL syntax and named parameters such as {{category}}.": "از نحو SQL منبع و پارامترهای نام‌دار مانند {{category}} استفاده کنید.",
   "Dashboard access and sharing": "دسترسی و اشتراک داشبورد",
   "Guest links and embed": "لینک مهمان و نمایش در پورتال",
   "Viewer data policies": "سیاست‌های دسترسی مشاهده‌گر",

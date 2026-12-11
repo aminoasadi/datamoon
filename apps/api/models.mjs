@@ -31,7 +31,7 @@ export function registerModels(app, db, post, { editableCard, sourceSettings, ex
     }
     const probe = `SELECT * FROM (\n${sql}\n) AS datamoon_model LIMIT 0`;
     const connector = connectorFor(settings);
-    if (settings.engine === "mysql" || settings.engine === "mariadb") await connector.inspectBoundQuery(settings, { sql: probe, values: [] });
+    if (settings.engine && settings.engine !== "postgres") await connector.inspectBoundQuery(settings, { sql: probe, values: [] });
     else {
       if (await connector.inspectQuery(probe) !== 0) throw problem(400, "Models use SQL without dashboard parameters.");
       await connector.execute(settings, probe, []);

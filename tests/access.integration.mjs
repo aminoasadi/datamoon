@@ -439,6 +439,12 @@ test("authentication, authoring, dashboard sharing, and grant revocation", { ski
     assert.deepEqual(mysqlCards[0].result.rows, [{ category: "Software", revenue: "4310.00" }]);
     const mysqlFile = await exportFile("dashboard/export", { ...mysqlDashboard, questionId: mysqlQuestion, format: "csv" }, viewer);
     assert.equal(await mysqlFile.text(), "category,revenue\r\nSoftware,4310.00\r\n");
+    const mysqlVisual = { schema: "demo", table: "orders", groupBy: "category", aggregation: "sum", measure: "amount",
+      grain: "", filters: [], dashboardDate: "ordered_at", dashboardCategory: "category", sort: "group_asc", limit: 50 };
+    const mysqlVisualQuestion = (await call("visual/questions", { collectionId: mysqlCollection, sourceId: mysqlId,
+      name: "MySQL visual revenue", visual: mysqlVisual, addToDashboard: true }, author)).data;
+    assert.deepEqual((await call("dashboard/run", mysqlDashboard, viewer)).data.find(card => card.id === mysqlVisualQuestion.id).result.rows,
+      [{ group: "Software", value: "4310.00" }]);
     const mysqlBase = (await call("questions", { sourceId: mysqlId, collectionId: mysqlCollection, name: "MySQL order rows",
       sql: "SELECT category, amount FROM orders", x: "category", y: "amount" }, author)).data.id;
     const mysqlModel = (await call("models", { questionId: mysqlBase, name: "MySQL orders model" }, author)).data;
@@ -446,6 +452,41 @@ test("authentication, authoring, dashboard sharing, and grant revocation", { ski
       sql: `SELECT SUM(amount) AS revenue FROM {{model: ${mysqlModel.id}}} AS orders` }, author)).data;
     assert.deepEqual(modeled.rows, [{ revenue: "7380.00" }]);
 
+  }
+  if (process.env.DATAMOON_TEST_CLICKHOUSE_PORT) {
+    await t.test("ClickHouse source, native SQL, visual charts, and linked filters", async () => {
+      const { data: source } = await call("sources", { engine: "clickhouse", name: "Local ClickHouse", host: "127.0.0.1",
+        port: Number(process.env.DATAMOON_TEST_CLICKHOUSE_PORT), database: "demo",
+        user: "datamoon_reader", password: "datamoon_demo", ssl: false }, admin);
+      assert.equal(source.engine, "clickhouse");
+      assert.ok(source.tables.some(table => table.schema === "demo" && table.name === "orders"));
+      const sourceId = source.id;
+      const collection = (await call("admin/collections", { name: "ClickHouse QA" }, admin)).data;
+      const range = { collectionId: collection.id, start: "2026-04-01", end: "2026-04-30", category: "Software" };
+      const parameters = [{ name: "team", type: "text", defaultValue: null, binding: "custom" }];
+      const sql = "SELECT team, sum(amount) AS revenue FROM orders WHERE ({{team}} IS NULL OR team = {{team}}) GROUP BY team";
+      assert.equal((await call("preview", { sourceId, sql, parameters, start: null, end: null }, admin)).data.rows.length, 2);
+      await call("preview", { sourceId, sql: "SELECT 1; SELECT 2", start: null, end: null }, admin, 400);
+      await call("questions", { sourceId, collectionId: collection.id, name: "Team revenue",
+        sql, parameters, x: "team", y: "revenue", addToDashboard: true }, admin);
+      const visual = { schema: "demo", table: "orders", groupBy: "category", aggregation: "sum", measure: "amount",
+        grain: "", filters: [], dashboardDate: "ordered_at", dashboardCategory: "category", sort: "group_asc", limit: 20 };
+      const { data: question } = await call("visual/questions", { sourceId, collectionId: collection.id,
+        name: "Category revenue", visual, addToDashboard: true }, admin);
+      const cards = (await call("dashboard/run", range, admin)).data;
+      assert.deepEqual(cards.find(card => card.id === question.id).result.rows.map(row => [row.group, Number(row.value)]), [["Software", 20]]);
+      const exported = await exportFile("dashboard/export", { ...range, questionId: question.id, format: "csv" }, admin);
+      assert.match(await exported.text(), /Software,20/);
+      const { data: link } = await call("dashboard/linked-filters", { collectionId: collection.id, sourceId,
+        parentKey: "category", childKey: "text:team", schema: "demo", table: "orders",
+        parentColumn: "category", childColumn: "team" }, admin);
+      const options = (await call("dashboard/linked-filters/options", { collectionId: collection.id, linkId: link.id,
+        field: "child", parentValue: "Software" }, admin)).data;
+      assert.deepEqual(options.values, ["Product"]);
+      const { data: dashboard } = await call("simple/charts", { sourceId, collectionId: collection.id,
+        schema: "demo", table: "orders", groupBy: "category", aggregation: "count", measure: "", name: "Count", chartType: "bar" }, admin);
+      assert.ok(dashboard.id);
+    });
   }
   if (process.env.DATAMOON_TEST_CSV) {
     const table = `qa_csv_${randomBytes(6).toString("hex")}`;

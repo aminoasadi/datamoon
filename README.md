@@ -99,7 +99,19 @@ GROUP BY category
 ORDER BY category;
 ```
 
-MySQL supports native SQL, saved charts, dashboard filters, and CSV and Excel downloads. Visual Builder and linked filter lookup tables currently use PostgreSQL. DataMoon's internal application database also uses PostgreSQL.
+## Connect ClickHouse
+
+Select **ClickHouse** under **Data sources → Database engine**. Enter the ClickHouse HTTP port (typically 8123 for local HTTP or 8443 for HTTPS), database, and read-only credentials. Use HTTPS for remote connections. DataMoon connects over HTTP(S) and uses native ClickHouse query parameters. The connection uses the server account’s query limits and join settings. See the [ClickHouse HTTP interface](https://clickhouse.com/docs/concepts/features/connect-to-clickhouse/protocols/http).
+
+| Capability | PostgreSQL | MySQL and MariaDB | ClickHouse |
+| --- | --- | --- | --- |
+| Native SQL, dashboard bindings, and CSV/Excel export | Yes | Yes | Yes |
+| Visual grouping, joins, dates, and category filters | Yes | Yes | Yes |
+| Linked filter lookup tables | Yes | Yes | Yes |
+| Query stages and drill-through | Yes | — | — |
+| DataMoon viewer policies and governed guest charts | Yes | — | — |
+
+DataMoon's internal application database uses PostgreSQL.
 
 ## Email dashboards and query alerts
 

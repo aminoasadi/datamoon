@@ -1,4 +1,9 @@
 const persianErrors = {
+  "ClickHouse declined the connection or query permissions.": "ClickHouse اتصال یا مجوز اجرای کوئری را رد کرد.",
+  "ClickHouse could not execute the query. Check the SQL, table permissions, and connection settings.": "ClickHouse نتوانست کوئری را اجرا کند. متن کوئری، مجوز جدول و تنظیمات اتصال را بررسی کنید.",
+  "Enter a valid ClickHouse host.": "نشانی میزبان معتبری برای ClickHouse وارد کنید.",
+  "Use named SQL parameters on ClickHouse.": "برای ClickHouse از پارامترهای نام‌دار SQL استفاده کنید.",
+  "Query stages and drill-through require PostgreSQL.": "مراحل کوئری و نمایش جزئیات به PostgreSQL نیاز دارند.",
   "This question is unavailable under your data policy.": "این کوئری طبق سیاست دسترسی شما در دسترس نیست.",
   "Choose a viewer with access to this data source.": "مشاهده‌گری را انتخاب کنید که به این منبع داده دسترسی دارد.",
   "Choose valid columns from this PostgreSQL table.": "ستون‌های معتبری از جدول PostgreSQL انتخاب کنید.",

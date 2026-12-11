@@ -21,7 +21,7 @@ export function registerSnippets(app, db, post) {
     name: { type: "string", pattern: `^${namePattern}$` },
     sql: { type: "string", minLength: 1, maxLength: 10000 },
     description: { type: "string", maxLength: 500, default: "" },
-    dialect: { type: "string", enum: ["postgres", "mysql"], default: "postgres" },
+    dialect: { type: "string", enum: ["postgres", "mysql", "clickhouse"], default: "postgres" },
   }, async req => {
     requireRole(req, "author");
     const { name, sql } = req.body;

@@ -21,11 +21,11 @@ export function visualFields(columns, joinedColumns) {
 
 const sortClause = sort => sort === "value_desc" ? '"value" DESC, "group" ASC' : '"group" ASC';
 
-function filterConditions(filters, field, bind) {
+function filterConditions(filters, field, bind, typeOf = () => undefined) {
   return filters.map(({ column, operator, value }) => {
     const sqlOperator = comparisons.get(operator);
     if (!sqlOperator) throw new Error("Choose a supported filter operator.");
-    return `${field(column, filterTypes)} ${sqlOperator} ${bind(value)}`;
+    return `${field(column, filterTypes)} ${sqlOperator} ${bind(value, typeOf(column))}`;
   });
 }
 
@@ -104,8 +104,17 @@ function compileStages(query, columns, options) {
 }
 
 export function compileVisual(query, columns, options = {}) {
+  if (options.dialect && options.dialect !== "postgres" && (query.stages?.length || options.drillKey !== undefined)) {
+    throw new Error("Query stages and drill-through require PostgreSQL.");
+  }
   if (query.stages?.length) return compileStages(query, columns, options);
-  const { start = null, end = null, category = null, joinedColumns, drillKey } = options;
+  const { start = null, end = null, category = null, joinedColumns, drillKey, dialect = "postgres" } = options;
+  const mysql = dialect === "mysql";
+  const clickhouse = dialect === "clickhouse";
+  const quote = mysql ? name => "`" + name.replaceAll("`", "``") + "`"
+    : clickhouse ? name => identify(name.replaceAll("\\", "\\\\")) : identify;
+  const order = clickhouse ? (query.sort === "value_desc" ? "2 DESC, 1 ASC" : "1 ASC")
+    : query.sort === "value_desc" ? `${quote("value")} DESC, ${quote("group")} ASC` : `${quote("group")} ASC`;
   const available = new Map(visualFields(columns, joinedColumns).map(column => [column.name, column]));
   const joinTypes = new Map([["left", "LEFT JOIN"], ["inner", "INNER JOIN"]]);
   function field(name, types) {
@@ -113,38 +122,60 @@ export function compileVisual(query, columns, options = {}) {
     if (!column || (types && !types.has(column.type))) {
       throw new Error(`Column "${name}" does not support this operation.`);
     }
-    return column.side ? `${identify(column.side)}.${identify(column.column)}` : identify(name);
+    if (column.side) return `${quote(column.side)}.${quote(column.column)}`;
+    return clickhouse ? `${quote("base")}.${quote(name)}` : quote(name);
   }
   if (!aggregates.has(query.aggregation)) throw new Error("Choose a supported aggregation.");
   let grouping = field(query.groupBy);
   if (query.grain) {
     if (!grains.has(query.grain)) throw new Error("Choose a supported date grouping.");
-    grouping = `date_trunc('${query.grain}', ${field(query.groupBy, dateTypes)})::date::text`;
+    const column = field(query.groupBy, dateTypes);
+    const mysqlBuckets = {
+      day: `DATE(${column})`,
+      week: `DATE_SUB(DATE(${column}), INTERVAL WEEKDAY(${column}) DAY)`,
+      month: `DATE(DATE_FORMAT(${column}, '%Y-%m-01'))`,
+      year: `MAKEDATE(YEAR(${column}), 1)`,
+    };
+    grouping = mysql ? mysqlBuckets[query.grain]
+      : clickhouse ? `toDate(dateTrunc('${query.grain}', ${column}))`
+        : `date_trunc('${query.grain}', ${column})::date::text`;
   }
   const measure = query.aggregation === "count" ? "*" : field(query.measure, numericTypes);
   const values = [];
-  function bind(value) {
+  function bind(value, type) {
     values.push(value);
-    return `$${values.length}`;
+    if (mysql) return "?";
+    if (!clickhouse) return `$${values.length}`;
+    const native = numericTypes.has(type) ? (type === "int8" ? "Int256" : type === "numeric" ? "Decimal(76, 24)" : "Float64")
+      : type === "timestamp" ? "DateTime64(6)" : type === "date" ? "Date32"
+        : type === "bool" ? "Bool" : type === "uuid" ? "UUID" : "String";
+    return `{dm${values.length}: ${native}}`;
   }
-  const conditions = filterConditions(query.filters, field, bind);
+  const conditions = filterConditions(query.filters, field, bind, name => available.get(name).type);
   if (query.dashboardDate) {
     const dateColumn = field(query.dashboardDate, dateTypes);
-    if (start) conditions.push(`${dateColumn} >= ${bind(start)}::date`);
-    if (end) conditions.push(`${dateColumn} < (${bind(end)}::date + 1)`);
+    if (start) {
+      const value = bind(start, "date");
+      conditions.push(`${dateColumn} >= ${mysql ? `CAST(${value} AS DATE)` : clickhouse ? value : `${value}::date`}`);
+    }
+    if (end) {
+      const value = bind(end, "date");
+      const nextDay = mysql ? `DATE_ADD(CAST(${value} AS DATE), INTERVAL 1 DAY)`
+        : clickhouse ? `addDays(${value}, 1)` : `(${value}::date + 1)`;
+      conditions.push(`${dateColumn} < ${nextDay}`);
+    }
   }
   if (query.dashboardCategory) {
     const categoryColumn = field(query.dashboardCategory, categoryTypes);
     if (category !== null) conditions.push(`${categoryColumn} = ${bind(category)}`);
   }
 
-  const sort = sortClause(query.sort);
-  const table = `${identify(query.schema)}.${identify(query.table)}`;
-  let from = table;
+  const table = `${quote(query.schema)}.${quote(query.table)}`;
+  let from = clickhouse ? `${table} AS ${quote("base")}` : table;
   if (query.join) {
     const join = query.join;
     if (!joinTypes.has(join.type)) throw new Error("Choose a supported join type.");
-    from = `${table} AS "base" ${joinTypes.get(join.type)} ${identify(join.schema)}.${identify(join.table)} AS "joined"`
+    from = `${table} AS ${quote("base")} ${joinTypes.get(join.type)} ${quote(join.schema)}.${quote(join.table)} AS ${quote("joined")}`
       + ` ON ${field(`base:${join.baseColumn}`)} = ${field(`joined:${join.joinedColumn}`)}`;
   }
   if (drillKey !== undefined) {
@@ -159,8 +190,11 @@ export function compileVisual(query, columns, options = {}) {
     };
   }
   const where = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "";
-  const sql = `SELECT ${grouping} AS "group", ${aggregates.get(query.aggregation)}(${measure}) AS "value", (${grouping})::text AS "drill_key"
+  const drillColumn = dialect === "postgres" ? `, (${grouping})::text AS "drill_key"` : "";
+  const limit = dialect === "postgres" ? `${bind(query.limit)}::integer` : Number(query.limit);
+  const count = clickhouse && query.aggregation === "count" ? "count()" : `${aggregates.get(query.aggregation)}(${measure})`;
+  const sql = `SELECT ${grouping} AS ${quote("group")}, ${count} AS ${quote("value")}${drillColumn}
     FROM ${from}${where}
-    GROUP BY 1 ORDER BY ${sort} LIMIT ${bind(query.limit)}::integer`;
+    GROUP BY 1 ORDER BY ${order} LIMIT ${limit}`;
   return { sql, values };
 }

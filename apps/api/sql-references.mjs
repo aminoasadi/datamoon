@@ -7,10 +7,13 @@ const postgresTokens = String.raw`--[^\r\n]*|/\*|[eE]'(?:''|\\[\s\S]|[^'\\])*'|'
 const mysqlTokens = String.raw`--(?=\s|$)[^\r\n]*|#[^\r\n]*|/\*|'(?:''|\\[\s\S]|[^'\\])*'|"(?:""|\\[\s\S]|[^"\\])*"|` +
   "`(?:``|[^`])*`|" + String.raw`${word}|${templates}|(\?)|['"]` + "|`";
 
+const clickhouseTokens = String.raw`--[^\r\n]*|#[^\r\n]*|/\*|'(?:''|\\[\s\S]|[^'\\])*'|"(?:""|\\[\s\S]|[^"\\])*"|` +
+  "`(?:``|\\\\[\\s\\S]|[^`\\\\])*`|" + String.raw`${word}|${templates}|(\$[0-9]+|\?)|['"]` + "|`";
+
 export const mysqlDialect = engine => engine === "mysql" || engine === "mariadb";
 
 export function sqlReferences(sql, dialect = "postgres") {
-  const tokens = new RegExp(mysqlDialect(dialect) ? mysqlTokens : postgresTokens, "g");
+  const tokens = new RegExp(mysqlDialect(dialect) ? mysqlTokens : dialect === "clickhouse" ? clickhouseTokens : postgresTokens, "g");
   const references = [];
   for (let match = tokens.exec(sql); match; match = tokens.exec(sql)) {
     const token = match[0];

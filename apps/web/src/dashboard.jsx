@@ -45,7 +45,7 @@ function CategoryBinding({ card, form, setForm, onSave, busy }) {
       onChange={value => setForm({ ...form, dashboardCategory: value === "none" ? "" : value.slice(7) })}
       disabled={busy} /> :
       <Textarea label="SQL question" value={form.sql} onChange={sql => setForm({ ...form, sql })} rows={8}
-        hint={!isPostgres(form.engine) ? "Use the named parameter settings below for MySQL."
+        hint={!isPostgres(form.engine) ? "Use the named parameter settings below."
           : "Use the named parameter settings below or the positional dashboard bindings."} />}
     {!visual && <SqlParameters value={form.parameters ?? []} busy={busy}
       onChange={parameters => setForm({ ...form, parameters })} />}
@@ -272,7 +272,7 @@ export function Dashboard({ initialTab = "overview", author, collectionId, dashb
     <section aria-label={t("Dashboard overview")} className="dashboard-summary">
       <StatCards variant="footer" stats={summary} />
     </section>
-    <DashboardFilters author={author} collectionId={collectionId} dashboardId={dashboardId} sources={sources.filter(source => isPostgres(source.engine))} customFilters={customFilters}
+    <DashboardFilters author={author} collectionId={collectionId} dashboardId={dashboardId} sources={sources} customFilters={customFilters}
       request={request} busy={busy} editing={Boolean(draft)} start={start} setStart={setStart} end={end} setEnd={setEnd}
       relativeRange={relativeRange} setRelativeRange={setRelativeRange} category={category} setCategory={setCategory} parameterFilters={parameterFilters}
       setParameterFilters={setParameterFilters} applyFilters={applyFilters} onClearFilters={onClearFilters} onRefreshData={onRefreshData} />

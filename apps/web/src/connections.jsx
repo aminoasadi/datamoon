@@ -23,13 +23,17 @@ function ConnectionFields({ connection, setConnection, disabled, editing, replac
     {connection.restricted && <p className="text-caption-1-regular text-text-secondary">
       {t("Define row policies and column grants in PostgreSQL. Assign this connection only to the intended groups.")}
     </p>}
-    <Checkbox isSelected={connection.ssl} onChange={change("ssl")} isDisabled={disabled}>{t("Verify TLS certificate")}</Checkbox>
+    <Checkbox isSelected={connection.ssl} onChange={ssl => setConnection(current => ({
+      ...current, ssl, port: current.engine === "clickhouse" && ["8123", "8443"].includes(String(current.port))
+        ? (ssl ? "8443" : "8123") : current.port,
+    }))} isDisabled={disabled}>{t("Verify TLS certificate")}</Checkbox>
   </>;
   return <>
     <div className="form-grid">
       {editing ? <p className="text-body-medium">{engineLabel(connection.engine)}</p> :
         <Choice label={t("Database engine")} value={connection.engine} options={engines} disabled={disabled}
-          onChange={engine => setConnection(current => ({ ...current, engine, restricted: false, port: engine === "postgres" ? "5432" : "3306" }))} />}
+          onChange={engine => setConnection(current => ({ ...current, engine, restricted: false,
+            port: engine === "postgres" ? "5432" : engine === "clickhouse" ? (current.ssl ? "8443" : "8123") : "3306" }))} />}
       {fields.map(([field, label]) => <Input key={field} label={t(label)}
         type={field === "port" ? "number" : "text"}
         inputDir={field === "name" ? "auto" : "ltr"}

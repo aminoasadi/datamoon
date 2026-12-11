@@ -1,3 +1,5 @@
+import { mysqlVisualType } from "../../../packages/visual-column-types.mjs";
+import { sqlDialect } from "./source-engines.mjs";
 import React, { useEffect, useState } from "react";
 import { useWorkspaceLanguage } from "./workspace-language";
 import { RiFilter3Line } from "@remixicon/react";
@@ -17,6 +19,7 @@ function LinkEditor({ collectionId, dashboardId, sources, filters, links, reques
   const childChoices = filters.filter(([key]) => key !== "category" && key !== form.parentKey &&
     !childKeys.has(key) && !links.some(link => link.parentKey === key));
   const parentChoices = filters.filter(([key]) => key !== form.childKey && !childKeys.has(key));
+  const engine = sources.find(source => String(source.id) === form.sourceId)?.engine;
   const table = tables.find((_, index) => String(index) === form.tableKey);
   const ready = form.parentKey && form.childKey && form.sourceId && table && form.parentColumn &&
     form.childColumn && form.parentColumn !== form.childColumn;
@@ -36,10 +39,10 @@ function LinkEditor({ collectionId, dashboardId, sources, filters, links, reques
     let active = true;
     const search = new URLSearchParams({ schema: table.schema, table: table.name });
     request(`sources/${form.sourceId}/columns?${search}`)
-      .then(rows => { if (active) setColumns(rows.filter(column => ["text", "varchar", "bpchar"].includes(column.type))); })
+      .then(rows => { if (active) setColumns(rows.filter(column => ["text", "varchar", "bpchar"].includes(sqlDialect(engine) === "mysql" ? mysqlVisualType(column.type) : column.type))); })
       .catch(error => { if (active) setError(error.message); });
     return () => { active = false; };
-  }, [form.sourceId, table, request]);
+  }, [form.sourceId, table, request, engine]);
 
   async function save(event) {
     event.preventDefault();

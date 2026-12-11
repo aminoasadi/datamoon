@@ -37,7 +37,7 @@ import { registerJobs } from "./jobs.mjs";
 import { emailSchedulesEnabled, registerEmailSchedules } from "./email-schedules.mjs";
 import { csvEnabled, registerCsvUploads } from "./csv-uploads.mjs";
 import { registerSources } from "./sources.mjs";
-import { connectorFor, postgresConnector } from "./connectors.mjs";
+import { connectorFor } from "./connectors.mjs";
 
 const key = Buffer.from(process.env.DATAMOON_KEY ?? "", "hex");
 if (key.length !== 32 || !process.env.APP_DATABASE_URL) {
@@ -317,7 +317,7 @@ async function run(user, sourceId, { sql, visual, parameters }, start, end, cate
   await requireAccess(db, user, "source", sourceId);
   const query = await enforceViewerPolicy(db, user, sourceId, visual);
   const settings = await sourceSettings(sourceId);
-  if (query) return postgresConnector(settings).executeVisual(settings, query, start, end, category, undefined, rowLimit);
+  if (query) return connectorFor(settings).executeVisual(settings, query, start, end, category, undefined, rowLimit);
   const connector = connectorFor(settings);
   const expanded = await expandSql(user, sourceId, sql, settings.engine);
   const prepared = prepareSqlParameters(expanded, parameters, { start, end, category, custom }, settings.engine);
@@ -403,25 +403,17 @@ const simpleChartFields = {
 async function simpleChartQuery(user, { sourceId, schema, table, groupBy, aggregation, measure }) {
   await requireAccess(db, user, "source", sourceId);
   const settings = await sourceSettings(sourceId);
-  const columns = await connectorFor(settings).discoverColumns(settings, schema, table);
+  const columns = await connectorFor(settings).discoverVisualFields(settings, { schema, table });
   const categoryType = columns.find(column => column.name === groupBy)?.type;
   if (!simpleChartCategoryTypes.has(categoryType)) throw problem(400, "Choose a supported category column.");
   if (aggregation !== "count" && !simpleChartNumericTypes.has(columns.find(column => column.name === measure)?.type)) {
     throw problem(400, "Choose a numeric measure column.");
   }
-  if (!settings.engine || settings.engine === "postgres") {
-    return { visual: {
-      schema, table, groupBy, aggregation, measure, grain: "", filters: [], dashboardDate: "",
-      dashboardCategory: ["text", "varchar", "bpchar"].includes(categoryType) ? groupBy : "",
-      sort: "value_desc", limit: 50,
-    } };
-  }
-  const quote = identifier => "`" + identifier.replaceAll("`", "``") + "`";
-  const group = quote(groupBy);
-  const metric = aggregation === "count" ? "COUNT(*)" : `${aggregation.toUpperCase()}(${quote(measure)})`;
-  return { sql: `SELECT ${group} AS \`group\`, ${metric} AS \`value\`
-    FROM ${quote(schema)}.${quote(table)}
-    GROUP BY ${group} ORDER BY \`value\` DESC, ${group} ASC LIMIT 50` };
+  return { visual: {
+    schema, table, groupBy, aggregation, measure, grain: "", filters: [], dashboardDate: "",
+    dashboardCategory: ["text", "varchar", "bpchar"].includes(categoryType) ? groupBy : "",
+    sort: "value_desc", limit: 50,
+  } };
 }
 
 post("/api/simple/charts/preview", simpleChartFields, async req => {
@@ -465,7 +457,7 @@ post("/api/questions", { sourceId: id, collectionId: id, dashboardId: dashboardI
   const connector = connectorFor(settings);
   const expanded = await expandSql(req.user, sourceId, sql, settings.engine);
   const prepared = prepareSqlParameters(expanded, parameters, {}, settings.engine);
-  if (settings.engine === "mysql" || settings.engine === "mariadb") await connector.inspectBoundQuery(settings, prepared);
+  if (settings.engine && settings.engine !== "postgres") await connector.inspectBoundQuery(settings, prepared);
   else if (prepared) await connector.inspectBoundQuery(prepared);
   else await connector.inspectQuery(expanded);
   return createQuestion(req.user, collectionId, req.body.dashboardId, req.body.addToDashboard,
@@ -597,7 +589,7 @@ post("/api/dashboard/binding", { questionId: id }, async req => {
   }
   const { dashboardCategory = "" } = question.visual;
   const settings = await sourceSettings(question.source_id);
-  const columns = await postgresConnector(settings).discoverVisualFields(settings, question.visual);
+  const columns = await connectorFor(settings).discoverVisualFields(settings, question.visual);
   return { dashboardCategory, columns: columns.filter(column => ["text", "varchar", "bpchar"].includes(column.type)) };
 });
 
@@ -811,7 +803,7 @@ post("/api/dashboard/drill", {
   if (!question.on_dashboard || !question.visual) throw problem(404, "Drill-through is available for visual dashboard questions.");
   if (start && end && start > end) throw problem(400, "Start date must be on or before end date.");
   const settings = await sourceSettings(question.source_id);
-  return postgresConnector(settings).executeVisual(settings, question.visual, start, end, category, key);
+  return connectorFor(settings).executeVisual(settings, question.visual, start, end, category, key);
 });
 
 await db.query(await readFile(new URL("./migrations/application-logs.sql", import.meta.url), "utf8"));

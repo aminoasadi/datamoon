@@ -1,4 +1,5 @@
 import { problem, requireRole, transaction } from "./access.mjs";
+import { sourceEngine } from "./connectors.mjs";
 import { namePattern, sqlReferences } from "./sql-references.mjs";
 
 const id = { type: "integer", minimum: 1, maximum: 2147483647 };
@@ -11,7 +12,7 @@ export function registerCollectionImport(app, db, { visualQuery, chartType, char
   const snapshotSchema = object({
     format: { const: "datamoon.collection" }, version: { const: 1 },
     collection: object({ name: str() }),
-    sources: array(object({ id, name: str(), engine: { enum: ["postgres", "mysql", "mariadb"] } })),
+    sources: array(object({ id, name: str(), engine: sourceEngine })),
     dashboards: { ...array(object({ id, name: str(80) })), default: [] },
     tabs: array(object({ id, name: str(80), dashboardId: { ...nullable(id), default: null } })),
     questions: array(object({
@@ -95,7 +96,7 @@ export function registerCollectionImport(app, db, { visualQuery, chartType, char
         }
         for (const filter of snapshot.linkedFilters) target(filter.sourceId);
         for (const snippet of snapshot.snippets) {
-          if (["postgres", "mysql"].some(engine => sqlReferences(snippet.sql, engine).some(ref => ref.kind === "model" || ref.kind === "snippet"))) {
+          if (["postgres", "mysql", "clickhouse"].some(engine => sqlReferences(snippet.sql, engine).some(ref => ref.kind === "model" || ref.kind === "snippet"))) {
             throw problem(400, "An imported snippet cannot reference models or other snippets.");
           }
         }
