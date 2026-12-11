@@ -1,3 +1,4 @@
+import { metricFields, metricLineage } from "./metric-lineage.mjs";
 import { problem, requireAccess, requireRole } from "./access.mjs";
 import { connectorFor } from "./connectors.mjs";
 import { sqlReferences } from "./sql-references.mjs";
@@ -13,7 +14,9 @@ export function registerModels(app, db, post, { editableCard, sourceSettings, ex
   }, async req => {
     requireRole(req, "author");
     await requireAccess(db, req.user, "source", req.params.sourceId);
-    const { rows } = await db.query(`${select} WHERE m.source_id = $1 AND ($2::boolean OR EXISTS
+    const { rows } = await db.query(`${select} WHERE m.source_id = $1
+      AND (m.metric_revision IS NOT NULL OR NOT EXISTS (SELECT 1 FROM metric_versions v WHERE v.metric_id = m.id))
+      AND ($2::boolean OR EXISTS
       (SELECT 1 FROM effective_collection_access ca WHERE ca.user_id = $3 AND ca.collection_id = m.collection_id))
       ORDER BY c.name, m.name, m.id`, [req.params.sourceId, req.user.role === "admin", req.user.id]);
     return rows;
@@ -43,17 +46,22 @@ export function registerModels(app, db, post, { editableCard, sourceSettings, ex
     return model;
   });
 
-  return async (user, sourceId, sql, dialect) => {
+  return async (user, sourceId, sql, dialect, metricSources) => {
     if (!mayReferenceModel(sql)) return sql;
     const refs = sqlReferences(sql, dialect).filter(reference => reference.kind === "model");
     if (!refs.length) return sql;
     if (refs.length > 20 || refs.some(ref => Number(ref.name) > 2147483647)) throw problem(400, "Invalid model references.");
     const ids = [...new Set(refs.map(ref => Number(ref.name)))];
-    const { rows } = await db.query(`SELECT m.id, m.sql FROM models m
+    const { rows } = await db.query(`SELECT ${metricFields}, m.sql FROM models m
+      JOIN sources s ON s.id = m.source_id LEFT JOIN models base ON base.id = (m.metric_definition->>'modelId')::integer
       WHERE m.source_id = $1 AND m.id = ANY($2) AND ($3::boolean OR EXISTS
       (SELECT 1 FROM effective_collection_access ca WHERE ca.user_id = $4 AND ca.collection_id = m.collection_id))`,
     [sourceId, ids, user.role === "admin", user.id]);
     if (rows.length !== ids.length) throw problem(403, "A referenced model is unavailable on this source.");
+    for (const row of rows) {
+      const lineage = metricLineage(row);
+      if (lineage && metricSources) metricSources.push(lineage);
+    }
     const models = new Map(rows.map(row => [row.id, row.sql]));
     let expanded = "";
     let offset = 0;

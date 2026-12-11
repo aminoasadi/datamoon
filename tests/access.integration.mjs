@@ -724,6 +724,56 @@ test("authentication, authoring, dashboard sharing, and grant revocation", { ski
     await call("admin/grants", { userId: viewerId, collectionIds: [], sourceIds: [sourceId] }, admin);
     await call("shared-dashboard", open(embed), undefined, 403);
   });
+  await t.test("approved metric versions are shared by preview, dashboard, and chat", async () => {
+    const collection = (await call("admin/collections", { name: "Governed metrics QA" }, admin)).data;
+    const collectionId = collection.id;
+    await call("admin/grants", { userId: authorId, collectionIds: [collectionId], sourceIds: [sourceId] }, admin);
+    const baseQuestion = (await call("questions", { sourceId, collectionId, name: "Revenue input",
+      sql: "SELECT amount * 0.9 AS net FROM public.orders", x: "net", y: "net" }, author)).data.id;
+    const model = (await call("models", { questionId: baseQuestion, name: "Orders revenue model" }, author)).data;
+    const provenance = { repository: "https://github.com/example/analytics", commit: "a".repeat(40),
+      path: "models/orders.yml", dbtId: "metric.analytics.net_revenue" };
+    const metric = (await call("metrics", { modelId: model.id, name: "درآمد خالص", operation: "sum",
+      measure: "net", group: "", provenance }, author)).data;
+    const preview = { sourceId, sql: `SELECT * FROM {{model: ${metric.id}}} AS metric_result`, start: null, end: null };
+    const chat = { sourceId, mode: "answer", message: `${metric.name} چقدر است؟`, shareRows: true };
+    await call("preview", preview, author, 403);
+    await call("ai/chat", chat, author, 403);
+    await call("metrics/review", { metricId: metric.id, revision: 1, decision: "approved" }, author, 403);
+    await call("metrics/review", { metricId: metric.id, revision: 1, decision: "approved" }, admin);
+    const first = (await call("preview", preview, author)).data;
+    assert.equal(first.metricSources[0].revision, 1);
+    assert.equal(first.metricSources[0].modelName, "Orders revenue model");
+    assert.deepEqual(first.metricSources[0].provenance, provenance);
+    const saved = (await call("questions", { sourceId, sql: preview.sql, collectionId, name: metric.name, x: "value", y: "value",
+      chartType: "kpi", addToDashboard: true }, author)).data;
+    const dashboard = { collectionId, start: null, end: null };
+    const actual = (await call("dashboard/run", dashboard, author)).data.find(card => card.id === saved.id).result;
+    assert.deepEqual(actual.rows, first.rows);
+    assert.deepEqual(actual.metricSources, first.metricSources);
+    const answer = (await call("ai/chat", chat, author)).data;
+    assert.deepEqual(answer.cards[0].result.rows, first.rows);
+    assert.deepEqual(answer.metricSources, first.metricSources);
+    await call("metrics/propose", { metricId: metric.id, operation: "count", group: "net" }, author, 400);
+    const proposed = (await call("metrics/propose", { metricId: metric.id, operation: "count", provenance }, author)).data;
+    assert.equal(proposed.revision, 2);
+    await call("metrics/propose", { metricId: metric.id, operation: "avg", measure: "net" }, author, 409);
+    assert.deepEqual((await call("preview", preview, author)).data.rows, first.rows);
+    await call("metrics/review", { metricId: metric.id, revision: 2, decision: "approved" }, admin);
+    await call("metrics/review", { metricId: metric.id, revision: 2, decision: "rejected" }, admin, 409);
+    const second = (await call("dashboard/run", dashboard, author)).data.find(card => card.id === saved.id).result;
+    assert.notDeepEqual(second.rows, first.rows);
+    assert.equal(second.metricSources[0].revision, 2);
+    assert.deepEqual((await call("ai/chat", chat, author)).data.cards[0].result.rows, second.rows);
+    const { data: history } = await call("metrics/history", { metricId: metric.id }, author);
+    assert.deepEqual(history.map(record => [record.revision, record.decision]), [[2, "approved"], [1, "approved"]]);
+    assert.equal(history[0].proposedBy, "Test author");
+    assert.ok(history[0].reviewedBy);
+    const snapshot = (await call(`admin/collection-snapshot/${collectionId}`, undefined, admin)).data;
+    const restored = (await call("admin/collection-import", { name: "Review restored metrics", snapshot,
+      sourceMap: [{ from: sourceId, to: sourceId }], preview: false }, admin)).data;
+    assert.deepEqual((await call("dashboard/run", { ...dashboard, collectionId: restored.collectionId }, admin)).data, []);
+  });
   await t.test("profile settings are personal and changing a local password revokes other sessions", async () => {
     await call("admin/settings/general", { name: "Private workspace", appearance: "dark" }, viewer, 403);
     await call("admin/settings/general", { name: "Moon Lab", appearance: "dark" }, admin);

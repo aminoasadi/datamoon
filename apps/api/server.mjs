@@ -130,6 +130,7 @@ await db.query(await readFile(new URL("./migrations/email-schedules.sql", import
 await db.query(await readFile(new URL("./migrations/job-runs.sql", import.meta.url), "utf8"));
 
 await db.query(await readFile(new URL("./migrations/models.sql", import.meta.url), "utf8"));
+await db.query(await readFile(new URL("./migrations/metric-versions.sql", import.meta.url), "utf8"));
 
 await db.query(await readFile(new URL("./migrations/openrouter.sql", import.meta.url), "utf8"));
 await db.query(await readFile(new URL("./migrations/question-health.sql", import.meta.url), "utf8"));
@@ -223,9 +224,9 @@ const expandSnippets = registerSnippets(app, db, post);
 const { sourceSettings, syncMetadata } = registerSources(app, db, post, key);
 registerMetrics(app, db, post, sourceSettings);
 const expandModels = registerModels(app, db, post, { editableCard, sourceSettings, expandSnippets });
-async function expandSql(user, sourceId, sql, dialect) {
+async function expandSql(user, sourceId, sql, dialect, metricSources) {
   const expanded = await expandSnippets(sql, dialect);
-  return expandModels(user, sourceId, expanded, dialect);
+  return expandModels(user, sourceId, expanded, dialect, metricSources);
 }
 registerCsvUploads(app, db, syncMetadata);
 registerLinkedFilters(app, db, post, sourceSettings, requireDashboard, dashboardIdField, hasViewerPolicy);
@@ -319,10 +320,12 @@ async function run(user, sourceId, { sql, visual, parameters }, start, end, cate
   const settings = await sourceSettings(sourceId);
   if (query) return connectorFor(settings).executeVisual(settings, query, start, end, category, undefined, rowLimit);
   const connector = connectorFor(settings);
-  const expanded = await expandSql(user, sourceId, sql, settings.engine);
+  const metricSources = [];
+  const expanded = await expandSql(user, sourceId, sql, settings.engine, metricSources);
   const prepared = prepareSqlParameters(expanded, parameters, { start, end, category, custom }, settings.engine);
-  return prepared ? connector.executeBound(settings, prepared, rowLimit)
-    : connector.execute(settings, expanded, [start, end, category], rowLimit);
+  const result = await (prepared ? connector.executeBound(settings, prepared, rowLimit)
+    : connector.execute(settings, expanded, [start, end, category], rowLimit));
+  return metricSources.length ? { ...result, metricSources } : result;
 }
 
 const sqlPreview = { sourceId: id, sql: string(20000), start: date, end: date, parameters: { ...parameterSchema, default: [] } };

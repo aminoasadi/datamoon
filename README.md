@@ -83,6 +83,14 @@ WHERE {{snippet: software_orders}};
 
 All workspace authors and admins can reuse saved snippets. Saved charts keep their references and resolve them at run time, with the same collection and source permissions as other charts. Snippets can use dashboard parameters. Snippets are immutable and can be reused in queries as standalone SQL fragments. Save a new name when you need a variation.
 
+## Review and reuse shared metrics
+
+1. In **Metrics**, choose a saved PostgreSQL base model and submit a calculation for review. An administrator can open **Revision history** to see the calculation, generated SQL, Git provenance, and author, then approve or reject it. A proposed revision leaves existing charts on the last usable definition until approval.
+2. Open **Use a saved metric** in Visual Builder to preview an approved metric or add it to the selected dashboard. In AI chat, select the data source and ask for the metric by its exact name, or choose it from the suggestions configured by an administrator. The metric query executes inside DataMoon and shows its source, model, and revision.
+3. Use **dbt and Git provenance** to upload a dbt manifest or load one from a public GitHub repository at a full commit SHA. Choose a supported simple metric and map it to a saved base model before submitting it. The repository, commit, and definition path stay attached to the revision. Derived, filtered, and expression-based dbt metrics require an explicit DataMoon base model and calculation.
+
+GitHub imports are initiated from the panel. Private repositories can supply a local manifest export. Collection snapshots carry the metric definition and provenance, and imported governed metrics need review in the destination collection. See the [dbt manifest reference](https://docs.getdbt.com/reference/artifacts/manifest-json).
+
 ## Connect MySQL
 
 1. Open **Data sources** and select **MySQL** under **Database engine**. Enter the host, port, database, and read-only MySQL credentials. Use certificate verification for remote connections.

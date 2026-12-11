@@ -1,3 +1,4 @@
+import { MetricSources } from "./metric-source";
 import { RiSideBarLine } from "@remixicon/react";
 import { useWorkspaceLanguage } from "./workspace-language";
 import React, { useEffect, useRef, useState } from "react";
@@ -160,7 +161,7 @@ export function AiChat({ active, launch, docked = false, onHide, workspace, requ
   async function send(event) {
     event.preventDefault();
     const message = prompt.trim();
-    if (!message || !source || !settings?.enabled || !settings.configured || pending) return;
+    if (!message || !source || !settings?.enabled || pending) return;
     const history = turns.filter(turn => turn.source === source && turn.plan).flatMap(turn => [
       { role: "user", content: turn.prompt.slice(0, 1800) },
       ...(turn.mode !== "answer" && turn.plan.message ? [{ role: "assistant", content: turn.plan.message.slice(0, 1800) }] : []),
@@ -228,6 +229,7 @@ export function AiChat({ active, launch, docked = false, onHide, workspace, requ
             {turn.error && <p className="notice" role="alert">{errorText(turn.error)}</p>}
             {turn.plan?.warning && <p className="notice" role="status">{turn.plan.warning} Query results are available in Outputs.</p>}
             {turn.plan?.message && <p className="ai-reply" dir="auto">{turn.plan.message}</p>}
+            <MetricSources sources={turn.plan?.metricSources} />
             {turn.plan?.cards.length > 0 && <Button size="small" variant="secondary" className="self-start"
               leadingIcon={ChartNoAxesColumn} onClick={() => showOutput(index, true)}>{turn.plan.cards.length > 1 ? "View outputs" : turn.mode === "answer"
                 ? "View query results" : turn.plan.cards[0].name}</Button>}
@@ -247,7 +249,7 @@ export function AiChat({ active, launch, docked = false, onHide, workspace, requ
           <Textarea aria-label="Message" value={prompt} onChange={value => { setPrompt(value); if (reference?.metric) setReference(null); }} maxLength={3000} rows={2}
             placeholder="Ask about your data…" isDisabled={Boolean(pending)} />
           <Button type="submit" leadingIcon={ArrowUp} iconOnly aria-label={t("Send")} className="workspace-action ai-send"
-            disabled={!settings?.enabled || !settings.configured || !source || !prompt.trim() || Boolean(pending)} />
+            disabled={!settings?.enabled || !source || !prompt.trim() || Boolean(pending)} />
         </div>
         {docked ? <details className="ai-dock-options">
           <summary className="text-caption-1-medium">Data, task and sharing</summary>

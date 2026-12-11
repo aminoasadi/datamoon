@@ -1,3 +1,4 @@
+import { MetricSources } from "./metric-source";
 import React, { useEffect, useRef, useState } from "react";
 import { useWorkspaceLanguage } from "./workspace-language";
 import { ArrowDown, ArrowUp, GripHorizontal, MoveDiagonal, Pencil } from "lucide-react";
@@ -365,6 +366,7 @@ export function Dashboard({ initialTab = "overview", author, collectionId, dashb
             Select a point to filter other cards by {crossTargets(card).get(card.crossFilterKey) ?? card.crossFilterKey}.
           </p>}
           {drill && (!cross || inspect) && <p className="text-caption-1-regular text-text-secondary">Select a chart point to see its underlying rows.</p>}
+          <MetricSources sources={card.result.metricSources} />
           <p className="text-caption-1-regular text-text-secondary">{card.result.rows.length} rows
             {card.result.truncated ? " · truncated" : ""} · {(card.result.dateBindings?.join() === "end" ? "End date bound" :
               ["No date binding", "Start date bound", "Start and end dates bound"][card.result.dateParameters])}</p>

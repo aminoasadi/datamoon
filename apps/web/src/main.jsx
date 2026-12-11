@@ -842,7 +842,7 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
         {page === "Application logs" && admin && <ApplicationLogs request={request} />}
         {(page === "People" || page === "Groups") && admin && <PeopleAdmin key={page} page={page} request={request} />}
         {page === "Data Studio" && author && <DataStudio workspace={workspace} admin={admin} navigate={navigate} request={request} />}
-        {page === "Metrics" && author && <Metrics sources={postgresSources} request={request}
+        {page === "Metrics" && author && <Metrics sources={postgresSources} request={request} admin={admin}
           collectionId={activeCollection?.id} dashboardId={dashboardMissing ? null : dashboardId}
           onOpen={({ source, metric, sql: metricSql, parameters: metricParameters }) => {
             if (String(metric.collectionId) !== collectionId) changeCollection(String(metric.collectionId));
@@ -964,7 +964,12 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
         </div>}
 
         {page === "Visual builder" && author && <div className="panels">
-          <div className="col-span-full"><Button variant="secondary" size="small" onClick={() => navigate("Metrics", true)}>{t("Use a saved metric")}</Button></div>
+          {activeCollection && !dashboardMissing && postgresSources.length > 0 &&
+            <details className="panel col-span-full">
+              <summary className="text-body-medium">{t("Use a saved metric")}</summary>
+              <Metrics key={activeCollection.id} sources={postgresSources} request={request} compact
+                collectionId={activeCollection.id} dashboardId={dashboardId} onDashboard={() => finishSave(true)} />
+            </details>}
           <VisualQuery sources={workspace.sources} sourceId={sourceId} setSourceId={value => { setSourceId(value); setPreview(null); }}
             tables={tables} catalogVersion={catalogVersion} collectionId={dashboardMissing ? null : activeCollection?.id} dashboardId={dashboardId} request={request} perform={perform} busy={busy} Chart={Chart}
             initialChartType={initialVisualChart} onSaved={finishSave} />

@@ -1,3 +1,4 @@
+import { metricProvenanceSchema } from "./metrics.mjs";
 import { problem, requireRole, transaction } from "./access.mjs";
 import { sourceEngine } from "./connectors.mjs";
 import { namePattern, sqlReferences } from "./sql-references.mjs";
@@ -23,9 +24,10 @@ export function registerCollectionImport(app, db, { visualQuery, chartType, char
       width: { type: "integer", minimum: 3, maximum: 12 }, height: { type: "integer", minimum: 3, maximum: 8 },
       crossFilterKey: crossFilterKeySchema,
     })),
-    models: array(object({ id, sourceId: id, name: str(120), sql: str(50000),
+    models: array(object({ id, sourceId: id, name: str(120), sql: str(50000), reviewRequired: { type: "boolean", default: false },
       metric: nullable(object({ modelId: id, operation: { enum: ["count", "sum", "avg"] },
         measure: { type: "string", maxLength: 250 }, group: { type: "string", maxLength: 250 },
+        provenance: metricProvenanceSchema,
       })),
     })),
     linkedFilters: array(object({ dashboardId: { ...nullable(id), default: null }, sourceId: id, parentKey: str(), childKey: str(), schema: str(), table: str(),
@@ -128,6 +130,9 @@ export function registerCollectionImport(app, db, { visualQuery, chartType, char
           const metric = model.metric ? { ...model.metric, modelId: modelIds.get(model.metric.modelId) } : null;
           const { rows: [row] } = await client.query(`INSERT INTO models(collection_id, source_id, name, sql, metric_definition)
             VALUES ($1, $2, $3, $4, $5) RETURNING id`, [collectionId, target(model.sourceId), model.name, model.sql, metric]);
+          if (metric && model.reviewRequired) await client.query(
+            "INSERT INTO metric_versions(metric_id, revision, definition, sql, proposed_by) VALUES ($1, 1, $2, $3, $4)",
+            [row.id, metric, model.sql, req.user.id]);
           modelIds.set(model.id, row.id);
         }
         const existing = new Set(knownSnippets.map(item => item.name));

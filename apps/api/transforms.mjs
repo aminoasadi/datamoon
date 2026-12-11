@@ -1,3 +1,4 @@
+import { metricQuery } from "./metrics.mjs";
 import { randomBytes } from "node:crypto";
 import { problem, requireRole, transaction } from "./access.mjs";
 import { csvEnabled, snapshotTable, storeManagedTable } from "./csv-uploads.mjs";
@@ -33,9 +34,9 @@ export function registerTransforms(app, db, post, run) {
     const sql = rawSql.trim();
     if (Boolean(modelId) === Boolean(sql)) throw problem(400, "Choose either a SQL statement or one saved model.");
     if (!modelId) return sql;
-    const { rows: [model] } = await db.query("SELECT sql FROM models WHERE id = $1 AND source_id = $2", [modelId, sourceId]);
+    const { rows: [model] } = await db.query("SELECT sql, metric_definition IS NOT NULL AS metric FROM models WHERE id = $1 AND source_id = $2", [modelId, sourceId]);
     if (!model) throw problem(400, "Choose a model from the selected source.");
-    return model.sql;
+    return model.metric ? metricQuery(modelId) : model.sql;
   }
 
   post("/api/admin/transforms/preview", queryFields, async req => {

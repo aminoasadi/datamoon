@@ -19,7 +19,8 @@ export function registerCollectionSnapshot(app, db) {
         on_dashboard AS "onDashboard", dashboard_id AS "dashboardId", dashboard_tab_id AS "tabId", card_position AS position,
         card_width AS width, card_height AS height, cross_filter_key AS "crossFilterKey"
         FROM questions WHERE collection_id = $1 ORDER BY id`, key);
-      const { rows: models } = await client.query(`SELECT id, source_id AS "sourceId", name, sql, metric_definition AS metric
+      const { rows: models } = await client.query(`SELECT id, source_id AS "sourceId", name, sql, metric_definition AS metric,
+        EXISTS (SELECT 1 FROM metric_versions v WHERE v.metric_id = models.id) AS "reviewRequired"
         FROM models WHERE collection_id = $1 ORDER BY id`, key);
       const { rows: linkedFilters } = await client.query(`SELECT dashboard_id AS "dashboardId", source_id AS "sourceId", parent_key AS "parentKey", child_key AS "childKey",
         schema_name AS schema, table_name AS "table", parent_column AS "parentColumn", child_column AS "childColumn"
