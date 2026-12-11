@@ -1,3 +1,4 @@
+import { DashboardSharing, SharedDashboard } from "./dashboard-sharing";
 import { WorkspaceTimeZone } from "./workspace-time";
 import { useWorkspaceLanguage, WorkspaceLanguageProvider } from "./workspace-language";
 import {
@@ -9,11 +10,12 @@ import { WorkspaceHelp } from "./workspace-help";
 import { FileReplacement } from "./file-replacement";
 import { SheetRefresh } from "./sheet-refresh";
 import { SimpleWorkspace, WorkspaceIntro } from "./simple-workspace";
+import { SimpleDatabaseChart } from "./simple-database-chart";
 import { CollectionImport } from "./collection-import";
 import { CollectionSnapshot } from "./collection-snapshot";
 import { DependencyGraph } from "./dependency-graph";
 import { Metrics } from "./metrics";
-import { Modal, ModalBody, ModalHeader } from "@/components/base/modal/modal";
+import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChartNoAxesColumn, ArrowUpRight, Play, Link2, Sparkles } from "lucide-react";
@@ -237,9 +239,11 @@ function WorkspaceMode(props) {
   </WorkspaceTimeZone.Provider>;
 }
 
-function dashboardLink(collectionId) {
+function dashboardLink(collectionId, dashboardId, viewId) {
   const url = new URL("/", window.location.origin);
   url.searchParams.set("collection", collectionId);
+  if (dashboardId) url.searchParams.set("dashboard", dashboardId);
+  if (viewId) url.searchParams.set("view", viewId);
   return url.href;
 }
 
@@ -249,6 +253,8 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
   const [page, setPage] = useState("Dashboard");
   const [googleReturn] = useState(() => simple ? new URLSearchParams(location.search).get("googleSheets") : null);
   const [showSimpleUpload, setShowSimpleUpload] = useState(googleReturn === "connected" || googleReturn === "failed");
+  const [showSimpleChart, setShowSimpleChart] = useState(() => simple && Boolean(initialSource));
+  const [dashboardVersion, setDashboardVersion] = useState(0);
   useEffect(() => {
     if (!googleReturn) return;
     const url = new URL(location.href);
@@ -261,10 +267,19 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
   const [initialVisualChart, setInitialVisualChart] = useState(undefined);
   const [workspace, setWorkspace] = useState({ sources: [], collections: [], questions: [] });
   const [collectionId, setCollectionId] = useState(() => new URLSearchParams(location.search).get("collection") ?? "");
+  const [dashboardId, setDashboardId] = useState(() => Number(new URLSearchParams(location.search).get("dashboard")) || null);
+  const [selectedView, setSelectedView] = useState(null);
+  const initialView = useRef(new URLSearchParams(location.search).get("view"));
+  const [savedViews, setSavedViews] = useState([]);
+  const [dashboardDialog, setDashboardDialog] = useState(null);
+  const [dashboardName, setDashboardName] = useState("");
+  const [relativeRange, setRelativeRange] = useState("custom");
   const admin = user.role === "admin";
   const author = user.role !== "viewer";
   const activeCollection = workspace.collections.find(collection => String(collection.id) === collectionId);
   const canAddChart = Boolean(activeCollection && !activeCollection.privateUpload && workspace.sources.length);
+  const collectionDashboards = (workspace.dashboards ?? []).filter(dashboard => dashboard.collectionId === activeCollection?.id);
+  const dashboardMissing = dashboardId != null && !collectionDashboards.some(dashboard => dashboard.id === dashboardId);
   const collectionQuestions = workspace.questions.filter(question => question.collectionId === activeCollection?.id);
   const [sourceId, setSourceId] = useState(() => initialSource ? String(initialSource.id) : "");
   const [tables, setTables] = useState([]);
@@ -301,6 +316,7 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const [appliedDashboardFilters, setAppliedDashboardFilters] = useState(null);
   const [showEmailSchedules, setShowEmailSchedules] = useState(false);
+  const [showDashboardSharing, setShowDashboardSharing] = useState(false);
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [category, setCategory] = useState("");
@@ -346,23 +362,46 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
   }, []);
 
   useEffect(() => {
-    if (page !== "Dashboard" || !activeCollection) return;
+    if (page !== "Dashboard" || !activeCollection || dashboardMissing) return;
     let active = true;
     const version = ++dashboardRequest.current;
+    const destination = { collectionId: activeCollection.id, dashboardId };
+    const defaultFilters = { ...destination, start: null, end: null };
+    const viewId = initialView.current;
     setDashboardLoading(true);
     setCards([]);
     setAppliedDashboardFilters(null);
-    const filters = { collectionId: activeCollection.id, start: null, end: null };
-    request("dashboard/run", filters)
-      .then(result => {
-        if (!active || version !== dashboardRequest.current) return;
-        setCards(result);
-        setAppliedDashboardFilters(filters);
-      })
+    setSavedViews([]);
+    if (!activeCollection.privateUpload) {
+      request("dashboard/views/list", destination)
+        .then(views => { if (active) setSavedViews(views); })
+        .catch(error => { if (active) setError(error.message); });
+    }
+    async function openDashboard() {
+      let view = null;
+      if (viewId) {
+        try {
+          view = await request("dashboard/views/open", { ...destination, viewId });
+        } catch (error) {
+          if (active && version === dashboardRequest.current) {
+            setError(error.message);
+            unsetDashboardView();
+          }
+        }
+      }
+      const filters = { ...defaultFilters, ...view?.filters };
+      const result = await request("dashboard/run", filters);
+      if (!active || version !== dashboardRequest.current) return;
+      setCards(result);
+      setAppliedDashboardFilters(filters);
+      useFilterValues(filters, result);
+      setSelectedView(view);
+    }
+    openDashboard()
       .catch(error => { if (active && version === dashboardRequest.current) setError(error.message); })
-      .finally(() => { if (active) setDashboardLoading(false); });
+      .finally(() => { if (active && version === dashboardRequest.current) setDashboardLoading(false); });
     return () => { active = false; };
-  }, [page, activeCollection?.id]);
+  }, [page, activeCollection?.id, dashboardId, dashboardMissing]);
 
   function updateMetadata(status) {
     const byId = new Map(status.map(source => [source.id, source]));
@@ -410,11 +449,6 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
     if (next === "Dashboard") {
       if (page !== "Dashboard") setDashboardLoading(true);
       setDashboardStartTab("overview");
-      setStart("");
-      setEnd("");
-      setCategory("");
-      setCrossFilter(null);
-      setParameterFilters({});
     }
     setPage(next);
     if (focusContent) requestAnimationFrame(() => document.getElementById("workspace-main")?.focus());
@@ -471,6 +505,7 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
 
   async function finishSave(added) {
     await loadWorkspace();
+    if (added && page === "Dashboard") await refreshDashboard(crossFilter, true);
     if (added) navigate("Dashboard", true);
     setStatus(added ? "Chart saved and added to the dashboard." : "Question saved. You can find it under Saved questions.");
   }
@@ -496,33 +531,66 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
 
   function saveQuestion(addToDashboard) {
     perform(async () => {
-      await request("questions", { sourceId: Number(sourceId), name: questionName.trim(), collectionId: activeCollection.id, sql, parameters, x: x || preview.columns[0], y: y || preview.columns[0], chartType, chartOptions, addToDashboard });
+      await request("questions", { sourceId: Number(sourceId), name: questionName.trim(), collectionId: activeCollection.id, dashboardId, sql, parameters, x: x || preview.columns[0], y: y || preview.columns[0], chartType, chartOptions, addToDashboard });
       await finishSave(addToDashboard);
     });
   }
 
-  function changeCollection(value) {
-    if (value !== collectionId) setDashboardLoading(true);
+  function useFilterValues(filters, cards) {
+    setStart(filters.start ?? "");
+    setEnd(filters.end ?? "");
+    setRelativeRange(filters.relativeRange ?? "custom");
+    setCategory(filters.category ?? "");
+    setParameterFilters(filters.parameterFilters ?? {});
+    const cross = filters.crossFilter;
+    const key = cards.find(card => card.id === cross?.questionId)?.crossFilterKey;
+    const label = key?.includes(":") ? key.split(":")[1] : { category: "Category", start: "Start date", end: "End date" }[key];
+    setCrossFilter(cross ? { ...cross, filterLabel: label ?? key } : null);
+  }
+
+  function unsetDashboardView() {
+    if (!initialView.current) return;
+    initialView.current = null;
+    setSelectedView(null);
+    history.replaceState(null, "", dashboardLink(activeCollection.id, dashboardId));
+  }
+
+  function changeDashboard(nextDashboard, nextCollection = collectionId) {
+    if (nextDashboard === dashboardId && nextCollection === collectionId) return;
+    dashboardRequest.current += 1;
+    setDashboardLoading(true);
+    setDashboardStartTab("overview");
     setCards([]);
-    setStart("");
-    setEnd("");
-    setCategory("");
-    setCrossFilter(null);
-    setParameterFilters({});
+    useFilterValues({}, []);
+    setSelectedView(null);
+    setSavedViews([]);
+    initialView.current = null;
+    setShowEmailSchedules(false);
+    setShowDashboardSharing(false);
     setError("");
-    setCollectionId(value);
-    history.replaceState(null, "", dashboardLink(value));
+    setStatus("");
+    setCollectionId(nextCollection);
+    setDashboardId(nextDashboard);
+    history.replaceState(null, "", dashboardLink(nextCollection, nextDashboard));
+  }
+
+  function changeCollection(value) {
+    changeDashboard(null, value);
   }
 
   async function refreshDashboard(nextCross = crossFilter, fresh = false) {
     const filters = {
-      collectionId: activeCollection.id, start: start || null, end: end || null, category: category || null, parameterFilters,
+      collectionId: activeCollection.id, dashboardId, relativeRange,
+      start: relativeRange === "custom" ? start || null : null,
+      end: relativeRange === "custom" ? end || null : null,
+      category: category || null, parameterFilters,
       crossFilter: nextCross ? { questionId: nextCross.questionId, value: nextCross.value } : null,
     };
     const applied = fresh && appliedDashboardFilters ? appliedDashboardFilters : filters;
     const version = ++dashboardRequest.current;
     const updated = await request("dashboard/run", { ...applied, fresh });
     if (version !== dashboardRequest.current) return updated;
+    if (!fresh) unsetDashboardView();
     setAppliedDashboardFilters(applied);
     setCards(updated);
     setCrossFilter(nextCross);
@@ -536,26 +604,65 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
 
   function clearDashboardFilters() {
     perform(async () => {
-      const filters = { collectionId: activeCollection.id, start: null, end: null, category: null, parameterFilters: {}, crossFilter: null };
+      const filters = { collectionId: activeCollection.id, dashboardId, start: null, end: null };
       const version = ++dashboardRequest.current;
       const updated = await request("dashboard/run", filters);
       if (version !== dashboardRequest.current) return;
-      setStart("");
-      setEnd("");
-      setCategory("");
-      setParameterFilters({});
-      setCrossFilter(null);
+      useFilterValues(filters, updated);
+      unsetDashboardView();
       setAppliedDashboardFilters(filters);
       setCards(updated);
       setStatus("Dashboard filters cleared.");
     });
   }
 
+  function openDashboardView(viewId) {
+    perform(async () => {
+      const destination = { collectionId: activeCollection.id, dashboardId };
+      const version = ++dashboardRequest.current;
+      const view = await request("dashboard/views/open", { ...destination, viewId });
+      const filters = { ...destination, ...view.filters };
+      const result = await request("dashboard/run", filters);
+      if (version !== dashboardRequest.current) return;
+      useFilterValues(filters, result);
+      setAppliedDashboardFilters(filters);
+      setCards(result);
+      setSelectedView(view);
+      initialView.current = view.id;
+      history.replaceState(null, "", dashboardLink(activeCollection.id, dashboardId, view.id));
+    });
+  }
+
+  function promptDashboardName(kind) {
+    setError("");
+    setDashboardName("");
+    setDashboardDialog(kind);
+  }
+
+  function saveDashboardName(event) {
+    event.preventDefault();
+    if (!dashboardName.trim() || busy) return;
+    perform(async () => {
+      if (dashboardDialog === "dashboard") {
+        const dashboard = await request("dashboard/create", { collectionId: activeCollection.id, name: dashboardName.trim() });
+        setWorkspace(current => ({ ...current, dashboards: [...(current.dashboards ?? []), dashboard] }));
+        changeDashboard(dashboard.id);
+      } else {
+        const view = await request("dashboard/views/save", { ...appliedDashboardFilters, name: dashboardName.trim() });
+        setSavedViews(views => [view, ...views]);
+        setSelectedView(view);
+        initialView.current = view.id;
+        history.replaceState(null, "", dashboardLink(activeCollection.id, dashboardId, view.id));
+        setStatus("Dashboard view saved.");
+      }
+      setDashboardDialog(null);
+    });
+  }
+
   function addToDashboard(questionId) {
     perform(async () => {
-      await request("dashboard/cards", { questionId });
-      await loadWorkspace();
-      navigate("Dashboard");
+      await request("dashboard/cards", { questionId, dashboardId });
+      await finishSave(true);
     });
   }
 
@@ -570,7 +677,7 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
                 <ExportActions label={`Export saved question ${question.name}`} endpoint="questions/export"
                   payload={{ questionId: question.id }} disabled={busy} />
                 <Button variant="secondary" size="small" disabled={busy || question.onDashboard} onClick={() => addToDashboard(question.id)}>
-                  {t(question.onDashboard ? "On dashboard" : "Add to dashboard")}</Button>
+                  {t(question.onDashboard ? ((question.dashboardId ?? null) === dashboardId ? "On dashboard" : "On another dashboard") : "Add to dashboard")}</Button>
               </div>
             </div>) : <p className="text-body-regular text-text-secondary">{t("Saved charts will appear here.")}</p>}
           </section>);
@@ -588,10 +695,15 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
               navigate("SQL questions");
             }}
             onDashboard={({ collectionId: destination, tab }) => {
-              if (String(destination) !== collectionId) changeCollection(String(destination));
+              const currentDefault = String(destination) === collectionId && dashboardId === null;
+              changeCollection(String(destination));
               navigate("Dashboard");
               setDashboardStartTab(String(tab.id));
-              perform(loadWorkspace);
+              setDashboardVersion(value => value + 1);
+              perform(async () => {
+                await loadWorkspace();
+                if (currentDefault && page === "Dashboard") await refreshDashboard(crossFilter, true);
+              });
             }} />
   ) : null;
 
@@ -633,9 +745,11 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
           </Breadcrumb>
           <div className="row-between">
             <h1 className="text-title-1-medium">{t(page === "Dashboard" ? "Analytics dashboard" : page)}</h1>
-            {page === "Dashboard" && simple && (workspace.csvEnabled || (author && !showDockedChat)) &&
+            {page === "Dashboard" && simple && (workspace.csvEnabled || (author && (canAddChart || !showDockedChat))) &&
               <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
-                {workspace.csvEnabled && <Button variant="primary" size="small"
+                {author && canAddChart && <Button variant="primary" size="small" leadingIcon={RiAddLine}
+                  disabled={busy || dashboardLoading} onClick={() => setShowSimpleChart(true)}>{t("Add chart")}</Button>}
+                {workspace.csvEnabled && <Button variant={author && canAddChart ? "secondary" : "primary"} size="small"
                   leadingIcon={RiAddLine} disabled={busy} onClick={() => setShowSimpleUpload(true)}>{t("Add dashboard")}</Button>}
                 {author && !showDockedChat && <Button ref={showChatButton} iconOnly variant="secondary" size="small"
                   leadingIcon={RiSideBarLine} aria-label={t("Show chat")} title={t("Show chat")} aria-controls="dashboard-ai-panel"
@@ -682,6 +796,17 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
         {status && <p className="notice text-body-regular" role="status">{t(status)}</p>}
 
         {modeError && <p role="alert" className="notice">{errorText(modeError)}</p>}
+        {simple && author && canAddChart && !dashboardMissing && showSimpleChart && <SimpleDatabaseChart key={`${activeCollection.id}:${dashboardId}`}
+          sources={workspace.sources} initialSourceId={sourceId} collection={activeCollection} dashboardId={dashboardId} request={request} Chart={Chart}
+          onClose={() => setShowSimpleChart(false)} onSaved={() => {
+            setShowSimpleChart(false);
+            setDashboardStartTab("overview");
+            setDashboardVersion(value => value + 1);
+            perform(async () => {
+              await Promise.all([loadWorkspace(), refreshDashboard(crossFilter, true)]);
+              setStatus("Chart saved and added to the dashboard.");
+            });
+          }} />}
         {simple && workspace.csvEnabled && <SimpleWorkspace key={simpleUploadVersion} privateFiles={!admin} googleReturn={admin && simpleUploadVersion === 0 && !googleReturn?.startsWith("refresh") ? googleReturn : null} open={showSimpleUpload} onClose={() => setShowSimpleUpload(false)}
           request={request} Chart={Chart}
           onDashboard={async id => {
@@ -718,8 +843,9 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
         {(page === "People" || page === "Groups") && admin && <PeopleAdmin key={page} page={page} request={request} />}
         {page === "Data Studio" && author && <DataStudio workspace={workspace} admin={admin} navigate={navigate} request={request} />}
         {page === "Metrics" && author && <Metrics sources={visualSources} request={request}
+          collectionId={activeCollection?.id} dashboardId={dashboardMissing ? null : dashboardId}
           onOpen={({ source, metric, sql: metricSql, parameters: metricParameters }) => {
-            changeCollection(String(metric.collectionId));
+            if (String(metric.collectionId) !== collectionId) changeCollection(String(metric.collectionId));
             setSourceId(source);
             setParameters(metricParameters);
             changeSql(metricSql);
@@ -728,7 +854,7 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
           }}
           onDashboard={async destination => {
             await loadWorkspace();
-            changeCollection(String(destination));
+            if (String(destination) !== collectionId) changeCollection(String(destination));
             navigate("Dashboard", true);
             setStatus("Metric added to the dashboard.");
           }} />}
@@ -752,11 +878,20 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
                 <SelectItem key={id} id={String(id)} textValue={name}><bdi>{name}</bdi></SelectItem>
               ))}
             </Select>
-            {page === "Dashboard" && activeCollection && !activeCollection.privateUpload && <Button variant="secondary" leadingIcon={Link2} disabled={busy}
+            {activeCollection && !activeCollection.privateUpload && <Select label={t("Dashboard")}
+              selectedKey={dashboardMissing ? null : String(dashboardId ?? "default")}
+              placeholder={t("Select a dashboard")} isDisabled={busy}
+              onSelectionChange={key => { if (key != null) changeDashboard(key === "default" ? null : Number(key)); }}>
+              <SelectItem id="default">{t("Default dashboard")}</SelectItem>
+              {collectionDashboards.map(dashboard => <SelectItem key={dashboard.id} id={String(dashboard.id)} textValue={dashboard.name}><bdi>{dashboard.name}</bdi></SelectItem>)}
+            </Select>}
+            {page === "Dashboard" && author && activeCollection && !activeCollection.privateUpload &&
+              <Button variant="secondary" disabled={busy} onClick={() => promptDashboardName("dashboard")}>{t("New dashboard")}</Button>}
+            {page === "Dashboard" && activeCollection && !dashboardMissing && !activeCollection.privateUpload && <Button variant="secondary" leadingIcon={Link2} disabled={busy}
               onClick={() => perform(async () => {
-                await navigator.clipboard.writeText(dashboardLink(activeCollection.id));
-                setStatus("Dashboard link copied.");
-              })}>{t("Copy dashboard link")}</Button>}
+                await navigator.clipboard.writeText(dashboardLink(activeCollection.id, dashboardId, selectedView?.id));
+                setStatus(selectedView ? "Dashboard view link copied." : "Dashboard link copied.");
+              })}>{t(selectedView ? "Copy view link" : "Copy dashboard link")}</Button>}
           </div>}
         {["Dashboard", "Visual builder", "SQL questions"].includes(page) && !activeCollection &&
           <p className="notice text-body-regular">{t(collectionId ? "You do not have access to this collection." : "You do not have access to any collections.")}</p>}
@@ -819,7 +954,7 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
               <Input label={t("Question name")} value={questionName} onChange={setQuestionName} />
               <div className="flex flex-wrap gap-2">
                 {[true, false].map(add => <Button key={String(add)} variant={add ? "primary" : "secondary"}
-                  onClick={() => saveQuestion(add)} disabled={busy || !activeCollection || Boolean(chartConfigIssue(chartType, preview.columns, x, y, chartOptions)) || !questionName.trim()}>
+                  onClick={() => saveQuestion(add)} disabled={busy || !activeCollection || dashboardMissing || Boolean(chartConfigIssue(chartType, preview.columns, x, y, chartOptions)) || !questionName.trim()}>
                   {t(add ? "Save and add to dashboard" : "Save as chart")}
                 </Button>)}
               </div>
@@ -832,31 +967,62 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
           <div className="col-span-full"><Button variant="secondary" size="small" onClick={() => navigate("Metrics", true)}>{t("Use a saved metric")}</Button></div>
           {!visualSources.length && <p className="col-span-full notice text-body-regular">Visual builder uses PostgreSQL. Open SQL questions to query MySQL or MariaDB.</p>}
           <VisualQuery sources={visualSources} sourceId={mysqlSource ? "" : sourceId} setSourceId={value => { setSourceId(value); setPreview(null); }}
-            tables={mysqlSource ? [] : tables} catalogVersion={catalogVersion} collectionId={activeCollection?.id} request={request} perform={perform} busy={busy} Chart={Chart}
+            tables={mysqlSource ? [] : tables} catalogVersion={catalogVersion} collectionId={dashboardMissing ? null : activeCollection?.id} dashboardId={dashboardId} request={request} perform={perform} busy={busy} Chart={Chart}
             initialChartType={initialVisualChart} onSaved={finishSave} />
           {savedQuestions}
         </div>}
 
-        {page === "Dashboard" && activeCollection && <div className="flex flex-col gap-5">
+        {dashboardMissing && activeCollection && ["Dashboard", "Visual builder", "SQL questions"].includes(page) &&
+          <p role="alert" className="notice">{t("Dashboard not found.")}</p>}
+        {dashboardDialog && <Modal isOpen onOpenChange={open => { if (!open && !busy) { setDashboardDialog(null); setError(""); } }}>
+          <form className="flex flex-col gap-3" onSubmit={saveDashboardName}>
+            <ModalHeader title={t(dashboardDialog === "dashboard" ? "New dashboard" : "Save filtered view")}
+              description={dashboardDialog === "view" ? t("Saves the applied filters. Anyone with collection access and the link can open this view.") : undefined} />
+            <ModalBody>
+              <Input label={t(dashboardDialog === "dashboard" ? "Dashboard name" : "View name")}
+                value={dashboardName} onChange={setDashboardName} maxLength={80} autoFocus isDisabled={busy} />
+              {error && <p role="alert" className="notice">{errorText(error)}</p>}
+            </ModalBody>
+            <ModalFooter>
+              <Button type="submit" disabled={busy || !dashboardName.trim()}>{t("Save")}</Button>
+            </ModalFooter>
+          </form>
+        </Modal>}
+        {page === "Dashboard" && activeCollection && !dashboardMissing && <div className="flex flex-col gap-5">
+          {!activeCollection.privateUpload && (savedViews.length > 0 || selectedView || appliedDashboardFilters) &&
+            <div className="flex flex-wrap items-end gap-3">
+              {(savedViews.length > 0 || selectedView) && <Select label={t("Saved views")} placeholder={t("Choose a saved view")}
+                selectedKey={selectedView?.id ?? null} isDisabled={busy || dashboardLoading}
+                onSelectionChange={key => { if (key && key !== selectedView?.id) openDashboardView(key); }}>
+                {(selectedView && !savedViews.some(view => view.id === selectedView.id) ? [selectedView, ...savedViews] : savedViews)
+                  .map(view => <SelectItem key={view.id} id={view.id} textValue={view.name}><bdi>{view.name}</bdi></SelectItem>)}
+              </Select>}
+              <Button variant="secondary" disabled={busy || dashboardLoading || !appliedDashboardFilters}
+                onClick={() => promptDashboardName("view")}>{t("Save filtered view")}</Button>
+            </div>}
           {simple && admin && workspace.csvEnabled && <FileReplacement key={activeCollection.id} collectionId={activeCollection.id}
             request={request} busy={busy} setStatus={setStatus} onRefresh={() => refreshDashboard(crossFilter, true)} />}
           {simple && admin && workspace.csvEnabled && <SheetRefresh key={activeCollection.id} collectionId={activeCollection.id}
             request={request} googleReturn={googleReturn} busy={busy} perform={perform} setStatus={setStatus}
             onRefresh={() => refreshDashboard(crossFilter, true)} />}
-          {!simple && workspace.emailSchedulesEnabled && <Button variant="secondary" size="small" className="self-start"
+          {admin && !activeCollection.privateUpload && <Button variant="secondary" size="small" className="self-start"
+            onClick={() => setShowDashboardSharing(true)}>{t("Dashboard access and sharing")}</Button>}
+          {showDashboardSharing && admin && <DashboardSharing collectionId={activeCollection.id} dashboardId={dashboardId}
+            request={request} sources={workspace.sources} onClose={() => setShowDashboardSharing(false)} />}
+          {!dashboardId && !simple && workspace.emailSchedulesEnabled && <Button variant="secondary" size="small" className="self-start"
             onClick={() => setShowEmailSchedules(true)}>{t("Email and alerts")}</Button>}
-          {showEmailSchedules && <EmailSchedules collectionId={activeCollection.id} questions={collectionQuestions}
+          {showEmailSchedules && <EmailSchedules collectionId={activeCollection.id} questions={collectionQuestions.filter(question => !question.dashboardId)}
             request={request} onClose={() => setShowEmailSchedules(false)} />}
-          <Dashboard key={activeCollection.id} initialTab={dashboardStartTab} author={author && !simple && !activeCollection.privateUpload} collectionId={activeCollection.id} sources={workspace.sources}
+          <Dashboard key={`${activeCollection.id}:${dashboardId}:${dashboardVersion}`} initialTab={dashboardStartTab} author={author && !simple && !activeCollection.privateUpload} collectionId={activeCollection.id} dashboardId={dashboardId} sources={workspace.sources}
               cards={cards} setCards={setCards} request={request} perform={perform} busy={busy || dashboardLoading}
               loading={dashboardLoading} setStatus={setStatus}
-              start={start} setStart={setStart} end={end} setEnd={setEnd} category={category} setCategory={setCategory}
+              start={start} setStart={setStart} end={end} setEnd={setEnd} relativeRange={relativeRange} setRelativeRange={setRelativeRange} category={category} setCategory={setCategory}
               parameterFilters={parameterFilters} setParameterFilters={setParameterFilters}
               exportFilters={appliedDashboardFilters}
               crossFilter={crossFilter} onCrossFilter={value => perform(() => refreshDashboard(value))}
               applyFilters={applyFilters} onClearFilters={clearDashboardFilters} refresh={refreshDashboard} onRefreshData={workspace.queryCacheSeconds > 0
                 ? () => perform(() => refreshDashboard(crossFilter, true)) : undefined} Chart={Chart}
-              emptyState={!collectionQuestions.some(question => question.onDashboard) && <section className="panel empty">
+              emptyState={!collectionQuestions.some(question => question.onDashboard && (question.dashboardId ?? null) === dashboardId) && <section className="panel empty">
             <div className="empty-icon bg-accent-100 text-accent-800"><ChartNoAxesColumn size={28} /></div>
             <h2 className="text-title-3-semibold">{t(author ? "Build your first dashboard" : "No dashboard charts available")}</h2>
             {author && <p className="text-body-regular text-text-secondary">{t("Save a question as a chart, and add it to this dashboard.")}</p>}
@@ -872,4 +1038,7 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
   </div>;
 }
 
-createRoot(document.getElementById("root")).render(<WorkspaceLanguageProvider><SessionGate /></WorkspaceLanguageProvider>);
+const sharedPath = location.pathname.match(/^\/shared\/([0-9a-f-]+)$/);
+createRoot(document.getElementById("root")).render(<WorkspaceLanguageProvider>
+  {sharedPath ? <SharedDashboard shareId={sharedPath[1]} request={request} Chart={Chart} /> : <SessionGate />}
+</WorkspaceLanguageProvider>);

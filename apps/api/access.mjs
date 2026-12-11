@@ -126,7 +126,7 @@ export async function registerAccess(app, db, post, { secure, origin, localOrigi
   registerSessionManagement(app, db, post, sessionToken);
   const oidcEnabled = registerOidc(app, db, post, { secure, origin: origin ?? localOrigin, signIn });
   app.decorateRequest("user", null);
-  const anonymous = new Set(["GET /api/session", "POST /api/setup", "POST /api/login", "POST /api/invitations/info", "POST /api/invitations/accept", "GET /api/auth/oidc/start", "GET /api/auth/oidc/callback", "GET /api/guided/google-account/callback"]);
+  const anonymous = new Set(["POST /api/shared-dashboard", "GET /api/session", "POST /api/setup", "POST /api/login", "POST /api/invitations/info", "POST /api/invitations/accept", "GET /api/auth/oidc/start", "GET /api/auth/oidc/callback", "GET /api/guided/google-account/callback"]);
   app.addHook("preHandler", async (req, reply) => {
     if (!req.routeOptions.url?.startsWith("/api/")) return;
     reply.header("Cache-Control", "no-store");

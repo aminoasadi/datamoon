@@ -78,8 +78,8 @@ function DrillRows({ selection, request, onClose }) {
   </Modal>;
 }
 
-export function Dashboard({ initialTab = "overview", author, collectionId, sources, cards, setCards, request, perform, busy, loading, setStatus,
-  start, setStart, end, setEnd, category, setCategory, parameterFilters, setParameterFilters, applyFilters, onClearFilters, refresh, onRefreshData, Chart, emptyState, crossFilter, onCrossFilter, exportFilters }) {
+export function Dashboard({ initialTab = "overview", author, collectionId, dashboardId, sources, cards, setCards, request, perform, busy, loading, setStatus,
+  start, setStart, end, setEnd, relativeRange, setRelativeRange, category, setCategory, parameterFilters, setParameterFilters, applyFilters, onClearFilters, refresh, onRefreshData, Chart, emptyState, crossFilter, onCrossFilter, exportFilters }) {
   const { t, locale, isPersian, errorText } = useWorkspaceLanguage();
   const [draft, setDraft] = useState(null);
   const [tabs, setTabs] = useState(null);
@@ -88,13 +88,13 @@ export function Dashboard({ initialTab = "overview", author, collectionId, sourc
   const [tabError, setTabError] = useState("");
   useEffect(() => {
     let active = true;
-    request(`dashboard/tabs/${collectionId}`).then(rows => {
+    request(`dashboard/tabs/${collectionId}${dashboardId ? `?dashboardId=${dashboardId}` : ""}`).then(rows => {
       if (active) setTabs([overview, ...rows]);
     }).catch(() => {
       if (active) setTabs([]);
     });
     return () => { active = false; };
-  }, [collectionId, request]);
+  }, [collectionId, dashboardId, request]);
   const [detail, setDetail] = useState(null);
   const [inspecting, setInspecting] = useState(null);
   const [binding, setBinding] = useState(null);
@@ -129,7 +129,7 @@ export function Dashboard({ initialTab = "overview", author, collectionId, sourc
     perform(async () => {
       setTabError("");
       try {
-        const tab = await request("dashboard/tabs", { collectionId, name: newTabName.trim() });
+        const tab = await request("dashboard/tabs", { collectionId, dashboardId, name: newTabName.trim() });
         setTabs(current => [...current, tab]);
         setNewTabName(null);
         selectTab(tabKey(tab.id));
@@ -173,7 +173,7 @@ export function Dashboard({ initialTab = "overview", author, collectionId, sourc
 
   function save() {
     perform(async () => {
-      await request("dashboard/layout", { collectionId, cards: draft.map(({ id, width, height, tabId }) => ({
+      await request("dashboard/layout", { collectionId, dashboardId, cards: draft.map(({ id, width, height, tabId }) => ({
         id, width, height, tabId, fromTabId: cards.find(card => card.id === id)?.tabId,
       })) });
       setCards(draft);
@@ -245,7 +245,8 @@ export function Dashboard({ initialTab = "overview", author, collectionId, sourc
   const visibleResults = displayed.filter(card => card.result && !card.error);
   const applied = exportFilters;
   const activeFilters = [applied?.start, applied?.end, applied?.category,
-    ...Object.values(applied?.parameterFilters ?? {})].filter(value => value !== "" && value != null).length + Number(Boolean(crossFilter));
+    ...Object.values(applied?.parameterFilters ?? {})].filter(value => value !== "" && value != null).length + Number(Boolean(crossFilter)) +
+    Number(Boolean(applied?.relativeRange && applied.relativeRange !== "custom"));
   const summary = [
     {
       label: "Charts on this tab", value: displayed.length.toLocaleString(locale), icon: RiBarChartBoxLine, tone: "blue",
@@ -271,12 +272,12 @@ export function Dashboard({ initialTab = "overview", author, collectionId, sourc
     <section aria-label={t("Dashboard overview")} className="dashboard-summary">
       <StatCards variant="footer" stats={summary} />
     </section>
-    <DashboardFilters author={author} collectionId={collectionId} sources={sources.filter(source => isPostgres(source.engine))} customFilters={customFilters}
+    <DashboardFilters author={author} collectionId={collectionId} dashboardId={dashboardId} sources={sources.filter(source => isPostgres(source.engine))} customFilters={customFilters}
       request={request} busy={busy} editing={Boolean(draft)} start={start} setStart={setStart} end={end} setEnd={setEnd}
-      category={category} setCategory={setCategory} parameterFilters={parameterFilters}
+      relativeRange={relativeRange} setRelativeRange={setRelativeRange} category={category} setCategory={setCategory} parameterFilters={parameterFilters}
       setParameterFilters={setParameterFilters} applyFilters={applyFilters} onClearFilters={onClearFilters} onRefreshData={onRefreshData} />
     {crossFilter && <div className="panel row-between">
-      <p className="text-body-medium" role="status">{t("Cross-filter")}: {crossFilter.filterLabel} = {crossFilter.value}</p>
+      <p className="text-body-medium" role="status">{t("Cross-filter")}: {t(crossFilter.filterLabel ?? "Category")} = {crossFilter.value}</p>
       <Button size="small" variant="secondary" disabled={busy || Boolean(draft)}
         onClick={() => onCrossFilter(null)}>{t("Clear cross-filter")}</Button>
     </div>}

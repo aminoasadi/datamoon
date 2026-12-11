@@ -551,6 +551,138 @@ test("authentication, authoring, dashboard sharing, and grant revocation", { ski
       assert.equal((await call("dashboard/run", filters, viewer)).data.length, 1);
     });
   }
+  await t.test("simple database charts preview, save, and enforce source and collection grants", async () => {
+    const definition = { sourceId, schema: "public", table: "orders", groupBy: "category", aggregation: "sum", measure: "amount" };
+    const { data: destination } = await call("admin/collections", { name: "Simple charts" }, admin);
+    const chart = { ...definition, collectionId: destination.id, name: "Sales by category", chartType: "bar" };
+    await call("simple/charts/preview", definition, viewer, 403);
+    await call("simple/charts/preview", definition, invited.cookie, 403);
+    await call("simple/charts/preview", { ...definition, measure: "category" }, admin, 400);
+    await call("simple/charts", chart, author, 403);
+    const { data: preview } = await call("simple/charts/preview", definition, admin);
+    assert.deepEqual(preview.rows.map(row => [row.group, Number(row.value)]), [["Software", 13500], ["Services", 9100]]);
+    const { data: saved } = await call("simple/charts", chart, admin);
+    const { data: [card] } = await call("dashboard/run", { collectionId: destination.id, start: null, end: null }, admin);
+    assert.equal(card.id, saved.id);
+    assert.equal(card.name, chart.name);
+    assert.deepEqual(card.result.rows, preview.rows);
+  });
+  await t.test("independent dashboards, rolling dates, and permissioned saved views", async () => {
+    const { data: collection } = await call("admin/collections", { name: "Independent dashboards QA" }, admin);
+    const destination = { collectionId: collection.id };
+    const first = (await call("dashboard/create", { ...destination, name: "Revenue" }, admin)).data;
+    const second = (await call("dashboard/create", { ...destination, name: "Operations" }, admin)).data;
+    await call("dashboard/create", { ...destination, name: " revenue " }, admin, 409);
+    await call("dashboard/create", { ...destination, name: "Viewer dashboard" }, viewer, 403);
+
+    const target = { ...destination, dashboardId: first.id };
+    const secondTarget = { ...destination, dashboardId: second.id };
+    const firstTab = (await call("dashboard/tabs", { ...target, name: "Monthly" }, admin)).data;
+    const secondTab = (await call("dashboard/tabs", { ...secondTarget, name: "Monthly" }, admin)).data;
+    assert.deepEqual((await call(`dashboard/tabs/${collection.id}?dashboardId=${first.id}`, undefined, admin)).data, [firstTab]);
+    assert.deepEqual((await call(`dashboard/tabs/${collection.id}`, undefined, admin)).data, []);
+
+    const sql = "SELECT ($2::date - $1::date + 1) AS days";
+    const { data: question } = await call("questions", { ...target, sourceId, sql, name: "Days in filter", x: "days", y: "days", addToDashboard: true }, admin);
+    const filters = { ...target, relativeRange: "last30", start: "2000-01-01", end: "2000-01-01" };
+    const { data: cards } = await call("dashboard/run", filters, admin);
+    assert.deepEqual(cards.map(card => card.id), [question.id]);
+    assert.deepEqual(cards[0].result.rows, [{ days: 30 }]);
+    assert.deepEqual((await call("dashboard/run", { ...filters, ...secondTarget }, admin)).data, []);
+    assert.deepEqual((await call("dashboard/run", { ...filters, dashboardId: null }, admin)).data, []);
+    await call("dashboard/run", { ...filters, collectionId }, admin, 404);
+    await call("dashboard/layout", { ...target, cards: [{ id: question.id, width: 6, height: 4, tabId: secondTab.id }] }, admin, 400);
+    await call("dashboard/layout", { ...target, cards: [{ id: question.id, width: 6, height: 4, tabId: firstTab.id }] }, admin);
+    await exportFile("dashboard/export", { ...filters, ...secondTarget, questionId: question.id, format: "csv" }, admin, 404);
+    const exported = await exportFile("dashboard/export", { ...filters, questionId: question.id, format: "csv" }, admin);
+    assert.equal(await exported.text(), "days\r\n30\r\n");
+
+    const { data: view } = await call("dashboard/views/save", { ...filters, name: "Recent activity" }, admin);
+    assert.deepEqual((await call("dashboard/views/list", target, admin)).data, [view]);
+    assert.deepEqual((await call("dashboard/views/list", secondTarget, admin)).data, []);
+    await call("dashboard/views/open", { ...secondTarget, viewId: view.id }, admin, 404);
+    await call("dashboard/views/open", { ...target, viewId: view.id }, viewer, 403);
+    await call("admin/grants", { userId: viewerId, collectionIds: [collection.id], sourceIds: [] }, admin);
+    const { data: shared } = await call("dashboard/views/open", { ...target, viewId: view.id }, viewer);
+    assert.equal(shared.filters.relativeRange, "last30");
+    assert.deepEqual((await call("dashboard/views/list", target, viewer)).data, []);
+    assert.deepEqual((await call("dashboard/run", { ...target, ...shared.filters }, viewer)).data, []);
+    await call("admin/grants", { userId: viewerId, collectionIds: [collection.id], sourceIds: [sourceId] }, admin);
+    assert.deepEqual((await call("dashboard/run", { ...target, ...shared.filters }, viewer)).data[0].result.rows, [{ days: 30 }]);
+
+    const snapshot = (await call(`admin/collection-snapshot/${collection.id}`, undefined, admin)).data;
+    const imported = (await call("admin/collection-import", { name: "Independent dashboards restored", snapshot,
+      sourceMap: [{ from: sourceId, to: sourceId }], preview: false }, admin)).data;
+    const restored = (await call("workspace", undefined, admin)).data.dashboards
+      .filter(dashboard => dashboard.collectionId === imported.collectionId);
+    assert.deepEqual(restored.map(dashboard => dashboard.name), ["Revenue", "Operations"]);
+    const restoredTarget = { ...filters, collectionId: imported.collectionId, dashboardId: restored[0].id };
+    assert.deepEqual((await call("dashboard/run", restoredTarget, admin)).data[0].result.rows, [{ days: 30 }]);
+  });
+  await t.test("viewer policies restrict queries, guest links, and signed embeds", async () => {
+    const credentials = { name: "Portal viewer", email: "portal-viewer@example.test", password: randomBytes(16).toString("hex") };
+    const viewerId = (await call("admin/users", { ...credentials, role: "viewer" }, admin)).data.id;
+    const { cookie: portalViewer } = await call("login", credentials);
+    const collection = (await call("admin/collections", { name: "Customer portal QA" }, admin)).data;
+    const { id: collectionId } = collection;
+    const { id: dashboardId } = (await call("dashboard/create", { collectionId, name: "Portal sales" }, admin)).data;
+    const destination = { collectionId, dashboardId };
+    const filters = { ...destination, start: null, end: null };
+    await call("admin/grants", { userId: viewerId, collectionIds: [collectionId], sourceIds: [sourceId] }, admin);
+    const visual = { schema: "public", table: "orders", groupBy: "category", grain: "", aggregation: "count",
+      measure: "", filters: [], dashboardDate: "", dashboardCategory: "category", sort: "group_asc", limit: 50 };
+    const createVisual = async (definition, name) => (await call("visual/questions", {
+      sourceId, ...destination, name, visual: definition, addToDashboard: true,
+    }, admin)).data.id;
+    const visibleId = await createVisual(visual, "Approved rows");
+    await createVisual({ ...visual, aggregation: "sum", measure: "amount" }, "Hidden value");
+    await createVisual({ ...visual, filters: [{ column: "amount", operator: "gt", value: "10" }] }, "Hidden column predicate");
+    const sqlId = (await call("questions", { ...destination, sourceId, name: "SQL fallback",
+      sql: "SELECT category FROM public.orders", x: "category", y: "category", addToDashboard: true }, admin)).data.id;
+    assert.equal((await call("dashboard/run", filters, portalViewer)).data.length, 4);
+
+    const policy = { viewerId, sourceId, schema: "public", table: "orders", columns: ["category"],
+      rowFilter: { column: "category", value: "Services" } };
+    await call("admin/data-policies/save", policy, portalViewer, 403);
+    await call("admin/data-policies/save", { ...policy, columns: ["missing"] }, admin, 400);
+    await call("admin/data-policies/save", policy, admin);
+    const restricted = (await call("dashboard/run", filters, portalViewer)).data;
+    assert.deepEqual(restricted.map(card => card.id), [visibleId]);
+    assert.deepEqual(restricted[0].result.rows.map(row => row.group), ["Services"]);
+    const csv = await exportFile("dashboard/export", { ...filters, questionId: visibleId, format: "csv" }, portalViewer);
+    assert.match(await csv.text(), /Services/);
+    await exportFile("dashboard/export", { ...filters, questionId: sqlId, format: "csv" }, portalViewer, 403);
+
+    const guestInput = { ...destination, viewerId, kind: "guest", frameOrigin: null, hours: 2 };
+    await call("admin/dashboard-shares/create", guestInput, portalViewer, 403);
+    const guest = (await call("admin/dashboard-shares/create", guestInput, admin)).data;
+    const open = share => ({ shareId: share.id, signature: share.path.split("#")[1] });
+    const guestRequest = open(guest);
+    const shared = (await call("shared-dashboard", guestRequest)).data;
+    assert.equal(shared.name, "Portal sales");
+    assert.deepEqual(shared.cards.map(card => card.id), [visibleId]);
+    assert.deepEqual(shared.cards[0].result.rows.map(row => row.group), ["Services"]);
+    const wrongSignature = (guestRequest.signature.startsWith("A") ? "B" : "A") + guestRequest.signature.slice(1);
+    await call("shared-dashboard", { ...guestRequest, signature: wrongSignature }, undefined, 404);
+    const page = await fetch(new URL(guest.path, url));
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.get("Content-Security-Policy"), "frame-ancestors 'none'");
+    assert.equal(page.headers.get("Referrer-Policy"), "no-referrer");
+
+    await call("admin/dashboard-shares/create", { ...guestInput, kind: "embed", frameOrigin: "https://portal.example.test/path" }, admin, 400);
+    const embed = (await call("admin/dashboard-shares/create", {
+      ...guestInput, kind: "embed", frameOrigin: "https://portal.example.test",
+    }, admin)).data;
+    const embedPage = await fetch(new URL(embed.path, url));
+    assert.equal(embedPage.status, 200);
+    assert.equal(embedPage.headers.get("Content-Security-Policy"), "frame-ancestors https://portal.example.test");
+    assert.deepEqual((await call("shared-dashboard", open(embed))).data.cards.map(card => card.id), [visibleId]);
+    await call("shared-dashboard", { shareId: embed.id, signature: guestRequest.signature }, undefined, 404);
+    await call("admin/dashboard-shares/revoke", { shareId: guest.id }, admin);
+    await call("shared-dashboard", guestRequest, undefined, 404);
+    await call("admin/grants", { userId: viewerId, collectionIds: [], sourceIds: [sourceId] }, admin);
+    await call("shared-dashboard", open(embed), undefined, 403);
+  });
   await t.test("profile settings are personal and changing a local password revokes other sessions", async () => {
     await call("admin/settings/general", { name: "Private workspace", appearance: "dark" }, viewer, 403);
     await call("admin/settings/general", { name: "Moon Lab", appearance: "dark" }, admin);

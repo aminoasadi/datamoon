@@ -1,3 +1,6 @@
+import { registerDashboardSharing } from "./dashboard-sharing.mjs";
+import { enforceViewerPolicy, hasViewerPolicy, registerViewerPolicies } from "./viewer-data-policies.mjs";
+import { dashboardDates, relativeRanges } from "./dashboard-dates.mjs";
 import { registerGuidedSheetRefresh } from "./guided-sheet-refresh.mjs";
 import { registerGoogleAccount } from "./google-account.mjs";
 import { registerGoogleSheets } from "./google-sheets.mjs";
@@ -8,6 +11,7 @@ import { registerMetrics } from "./metrics.mjs";
 import { registerGlossary } from "./glossary.mjs";
 import { randomUUID } from "node:crypto";
 import chartTypes from "../../packages/chart-types.json" with { type: "json" };
+import { simpleChartCategoryTypes, simpleChartNumericTypes } from "../../packages/simple-chart-fields.mjs";
 import Fastify from "fastify";
 import { registerApplicationLogs } from "./application-logs.mjs";
 import serveStatic from "@fastify/static";
@@ -70,6 +74,10 @@ app.addHook("onRequest", async (req, reply) => {
     return reply.code(403).send({ message: "Open DataMoon from its configured address." });
   }
 });
+app.addHook("onSend", async (req, reply, payload) => {
+  if (!reply.hasHeader("Content-Security-Policy")) reply.header("Content-Security-Policy", "frame-ancestors 'none'");
+  return payload;
+});
 app.addHook("onClose", () => db.end());
 
 await db.query(`
@@ -108,6 +116,8 @@ await db.query(await readFile(new URL("./migrations/sql-parameters.sql", import.
 await db.query(await readFile(new URL("./migrations/dashboard-tabs.sql", import.meta.url), "utf8"));
 
 await db.query(await readFile(new URL("./migrations/linked-filters.sql", import.meta.url), "utf8"));
+await db.query(await readFile(new URL("./migrations/independent-dashboards.sql", import.meta.url), "utf8"));
+await db.query(await readFile(new URL("./migrations/dashboard-sharing.sql", import.meta.url), "utf8"));
 
 await db.query(await readFile(new URL("./migrations/cross-filter.sql", import.meta.url), "utf8"));
 
@@ -133,6 +143,7 @@ function post(path, properties, handler) {
 
 const string = (maxLength = 200) => ({ type: "string", minLength: 1, maxLength });
 const id = { type: "integer", minimum: 1, maximum: 2147483647 };
+const dashboardIdField = { ...id, nullable: true, default: null };
 await db.query(await readFile(new URL("./migrations/profile-settings.sql", import.meta.url), "utf8"));
 await registerAccess(app, db, post, { secure: Boolean(publicUrl), origin: publicOrigin, localOrigin: `http://127.0.0.1:${localPort}` });
 const date = { anyOf: [{ type: "null" }, { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" }] };
@@ -217,12 +228,13 @@ async function expandSql(user, sourceId, sql, dialect) {
   return expandModels(user, sourceId, expanded, dialect);
 }
 registerCsvUploads(app, db, syncMetadata);
-registerLinkedFilters(app, db, post, sourceSettings);
+registerLinkedFilters(app, db, post, sourceSettings, requireDashboard, dashboardIdField, hasViewerPolicy);
+registerViewerPolicies(app, db, post, { id, string, sourceSettings });
 
-const questionSummary = 'q.id, q.collection_id AS "collectionId", q.name, q.visual_query IS NOT NULL AS "isVisual", q.on_dashboard AS "onDashboard"';
+const questionSummary = 'q.id, q.collection_id AS "collectionId", q.name, q.visual_query IS NOT NULL AS "isVisual", q.on_dashboard AS "onDashboard", q.dashboard_id AS "dashboardId"';
 app.get("/api/workspace", async req => {
   const grants = [req.user.role === "admin", req.user.id];
-  const [{ rows: sources }, { rows: collections }, { rows: questions }] = await Promise.all([
+  const [{ rows: sources }, { rows: collections }, { rows: questions }, { rows: dashboards }] = await Promise.all([
     db.query(`SELECT s.id, s.name, COALESCE(s.settings->>'engine', 'postgres') AS engine, s.settings->>'managed' AS managed, s.settings->>'restricted' = 'true' AS restricted, ${metadataSummary} FROM sources s WHERE $1::boolean OR EXISTS
       (SELECT 1 FROM effective_source_access sa WHERE sa.user_id = $2 AND sa.source_id = s.id) ORDER BY s.id`, grants),
     db.query(`SELECT c.id, c.name, EXISTS (SELECT 1 FROM private_uploads u WHERE u.collection_id = c.id) AS "privateUpload"
@@ -232,8 +244,10 @@ app.get("/api/workspace", async req => {
       ($1::boolean OR EXISTS (SELECT 1 FROM private_upload_cards p WHERE p.question_id = q.id)
         OR EXISTS (SELECT 1 FROM effective_source_access sa WHERE sa.user_id = $2 AND sa.source_id = q.source_id))
       AND ($1::boolean OR $3::boolean OR q.on_dashboard) ORDER BY q.id`, [...grants, req.user.role === "author"]),
+    db.query(`SELECT d.id, d.name, d.collection_id AS "collectionId" FROM dashboards d JOIN collections c ON c.id = d.collection_id
+      WHERE ${collectionAccess("c", "$1", "$2")} ORDER BY d.id`, grants),
   ]);
-  return { sources: req.user.role === "viewer" ? [] : sources, collections, questions,
+  return { sources: req.user.role === "viewer" ? [] : sources, collections, questions, dashboards,
     queryCacheSeconds, emailSchedulesEnabled: emailSchedulesEnabled && req.user.role === "admin", csvEnabled: csvEnabled && (req.user.role === "admin" || req.user.canUploadFiles), metadataSyncSeconds: metadataSchedule, demoHost: process.env.DEMO_DB_HOST ?? "127.0.0.1", demoPort: Number(process.env.DEMO_DB_PORT ?? 5432) };
 });
 
@@ -301,8 +315,9 @@ app.get("/api/sources/:id/relationships", {
 async function run(user, sourceId, { sql, visual, parameters }, start, end, category = null, custom, rowLimit) {
   if (start && end && start > end) throw new Error("Start date must be on or before end date.");
   await requireAccess(db, user, "source", sourceId);
+  const query = await enforceViewerPolicy(db, user, sourceId, visual);
   const settings = await sourceSettings(sourceId);
-  if (visual) return postgresConnector(settings).executeVisual(settings, visual, start, end, category, undefined, rowLimit);
+  if (query) return postgresConnector(settings).executeVisual(settings, query, start, end, category, undefined, rowLimit);
   const connector = connectorFor(settings);
   const expanded = await expandSql(user, sourceId, sql, settings.engine);
   const prepared = prepareSqlParameters(expanded, parameters, { start, end, category, custom }, settings.engine);
@@ -340,34 +355,108 @@ post("/api/visual/preview/export", { ...visualPreview, ...exportRequest }, async
 
 const addToDashboard = { type: "boolean", default: false };
 
-async function placeQuestion(client, questionId, collectionId) {
-  await client.query(`UPDATE questions SET on_dashboard = true,
-    card_position = (SELECT COALESCE(max(card_position), 0) + 1 FROM questions WHERE collection_id = $2 AND on_dashboard)
-    WHERE id = $1 AND NOT on_dashboard`, [questionId, collectionId]);
+async function requireDashboard(client, user, collectionId, dashboardId) {
+  await requireAccess(client, user, "collection", collectionId);
+  if (dashboardId != null && !(await client.query(
+    "SELECT 1 FROM dashboards WHERE collection_id = $1 AND id = $2", [collectionId, dashboardId]
+  )).rowCount) throw problem(404, "Dashboard not found.");
 }
 
-async function createQuestion(user, collectionId, add, sql, values) {
+post("/api/dashboard/create", { collectionId: id, name: string(80) }, async req => {
+  requireRole(req, "author");
+  const { collectionId } = req.body;
+  const name = req.body.name.trim();
+  if (!name) throw problem(400, "Enter a dashboard name.");
+  await requireDashboard(db, req.user, collectionId, null);
+  if ((await db.query("SELECT 1 FROM private_uploads WHERE collection_id = $1", [collectionId])).rowCount) {
+    throw problem(400, "Choose a dashboard from a shared collection.");
+  }
+  const { rows: [dashboard] } = await db.query(`INSERT INTO dashboards (collection_id, name)
+    VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id, name, collection_id AS "collectionId"`, [collectionId, name]);
+  if (!dashboard) throw problem(409, "A dashboard with that name already exists.");
+  return dashboard;
+});
+
+async function placeQuestion(client, questionId, collectionId, dashboardId) {
+  await client.query(`UPDATE questions SET on_dashboard = true, dashboard_id = $3,
+    card_position = (SELECT COALESCE(max(card_position), 0) + 1 FROM questions
+      WHERE collection_id = $2 AND on_dashboard AND dashboard_id IS NOT DISTINCT FROM $3::integer)
+    WHERE id = $1 AND NOT on_dashboard`, [questionId, collectionId, dashboardId]);
+}
+
+async function createQuestion(user, collectionId, dashboardId, add, sql, values) {
   if (!add) return (await db.query(sql, values)).rows[0];
   return transaction(db, async client => {
     await client.query("SELECT id FROM collections WHERE id = $1 FOR UPDATE", [collectionId]);
-    await requireAccess(client, user, "collection", collectionId);
+    await requireDashboard(client, user, collectionId, dashboardId);
     const { rows: [question] } = await client.query(sql, values);
-    await placeQuestion(client, question.id, collectionId);
+    await placeQuestion(client, question.id, collectionId, dashboardId);
     return question;
   });
 }
 
-post("/api/visual/questions", { sourceId: id, collectionId: id, name: string(), visual: visualQuery, chartType, chartOptions, addToDashboard }, async req => {
+const simpleChartFields = {
+  sourceId: id, schema: string(), table: string(), groupBy: string(),
+  aggregation: enumOf("count", "sum", "avg"), measure: { type: "string", maxLength: 200 },
+};
+
+async function simpleChartQuery(user, { sourceId, schema, table, groupBy, aggregation, measure }) {
+  await requireAccess(db, user, "source", sourceId);
+  const settings = await sourceSettings(sourceId);
+  const columns = await connectorFor(settings).discoverColumns(settings, schema, table);
+  const categoryType = columns.find(column => column.name === groupBy)?.type;
+  if (!simpleChartCategoryTypes.has(categoryType)) throw problem(400, "Choose a supported category column.");
+  if (aggregation !== "count" && !simpleChartNumericTypes.has(columns.find(column => column.name === measure)?.type)) {
+    throw problem(400, "Choose a numeric measure column.");
+  }
+  if (!settings.engine || settings.engine === "postgres") {
+    return { visual: {
+      schema, table, groupBy, aggregation, measure, grain: "", filters: [], dashboardDate: "",
+      dashboardCategory: ["text", "varchar", "bpchar"].includes(categoryType) ? groupBy : "",
+      sort: "value_desc", limit: 50,
+    } };
+  }
+  const quote = identifier => "`" + identifier.replaceAll("`", "``") + "`";
+  const group = quote(groupBy);
+  const metric = aggregation === "count" ? "COUNT(*)" : `${aggregation.toUpperCase()}(${quote(measure)})`;
+  return { sql: `SELECT ${group} AS \`group\`, ${metric} AS \`value\`
+    FROM ${quote(schema)}.${quote(table)}
+    GROUP BY ${group} ORDER BY \`value\` DESC, ${group} ASC LIMIT 50` };
+}
+
+post("/api/simple/charts/preview", simpleChartFields, async req => {
+  requireRole(req, "author");
+  const query = await simpleChartQuery(req.user, req.body);
+  return run(req.user, req.body.sourceId, query, null, null);
+});
+
+post("/api/simple/charts", { ...simpleChartFields, collectionId: id, dashboardId: dashboardIdField, name: string(),
+  chartType: enumOf("bar", "row", "table") }, async req => {
+  requireRole(req, "author");
+  const { sourceId, collectionId, chartType, name } = req.body;
+  if (!name.trim()) throw problem(400, "Enter a chart name.");
+  await requireAccess(db, req.user, "collection", collectionId);
+  const { rowCount } = await db.query("SELECT 1 FROM private_uploads WHERE collection_id = $1", [collectionId]);
+  if (rowCount) throw problem(400, "Choose a dashboard from a shared collection.");
+  const { sql, visual } = await simpleChartQuery(req.user, req.body);
+  await run(req.user, sourceId, { sql, visual }, null, null);
+  return createQuestion(req.user, collectionId, req.body.dashboardId, true,
+    `INSERT INTO questions(source_id, collection_id, name, sql, visual_query, x, y, chart_type)
+     VALUES ($1, $2, $3, $4, $5, 'group', 'value', $6) RETURNING id`,
+    [sourceId, collectionId, name.trim(), sql ?? null, visual ?? null, chartType]);
+});
+
+post("/api/visual/questions", { sourceId: id, collectionId: id, dashboardId: dashboardIdField, name: string(), visual: visualQuery, chartType, chartOptions, addToDashboard }, async req => {
   requireRole(req, "author");
   const { sourceId, collectionId, name, visual, chartType, chartOptions } = req.body;
   await requireAccess(db, req.user, "collection", collectionId);
   await run(req.user, sourceId, { visual }, null, null);
-  return createQuestion(req.user, collectionId, req.body.addToDashboard,
+  return createQuestion(req.user, collectionId, req.body.dashboardId, req.body.addToDashboard,
     `INSERT INTO questions(source_id, collection_id, name, visual_query, x, y, chart_type, chart_options)
     VALUES ($1, $2, $3, $4, 'group', 'value', $5, $6) RETURNING id`, [sourceId, collectionId, name, visual, chartType, chartOptions]);
 });
 
-post("/api/questions", { sourceId: id, collectionId: id, name: string(), sql: string(20000), x: string(), y: string(), chartType, chartOptions, addToDashboard, parameters: { ...parameterSchema, default: [] } }, async req => {
+post("/api/questions", { sourceId: id, collectionId: id, dashboardId: dashboardIdField, name: string(), sql: string(20000), x: string(), y: string(), chartType, chartOptions, addToDashboard, parameters: { ...parameterSchema, default: [] } }, async req => {
   requireRole(req, "author");
   const { sourceId, collectionId, name, sql, x, y, chartType, chartOptions, parameters } = req.body;
   await requireAccess(db, req.user, "collection", collectionId);
@@ -379,7 +468,7 @@ post("/api/questions", { sourceId: id, collectionId: id, name: string(), sql: st
   if (settings.engine === "mysql" || settings.engine === "mariadb") await connector.inspectBoundQuery(settings, prepared);
   else if (prepared) await connector.inspectBoundQuery(prepared);
   else await connector.inspectQuery(expanded);
-  return createQuestion(req.user, collectionId, req.body.addToDashboard,
+  return createQuestion(req.user, collectionId, req.body.dashboardId, req.body.addToDashboard,
     `INSERT INTO questions(source_id, collection_id, name, sql, x, y, chart_type, chart_options, sql_parameters)
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
     [sourceId, collectionId, name, sql, x, y, chartType, chartOptions, JSON.stringify(parameters)]);
@@ -387,7 +476,7 @@ post("/api/questions", { sourceId: id, collectionId: id, name: string(), sql: st
 
 async function editableCard(req, questionId) {
   requireRole(req, "author");
-  const { rows } = await db.query(`SELECT id, name, collection_id, source_id, sql, sql_parameters AS parameters, visual_query AS visual, on_dashboard
+  const { rows } = await db.query(`SELECT id, name, collection_id, source_id, sql, sql_parameters AS parameters, visual_query AS visual, on_dashboard, dashboard_id
     FROM questions WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM private_upload_cards p WHERE p.question_id = questions.id)`, [questionId]);
   if (!rows.length) throw problem(404, "Question not found.");
   const question = rows[0];
@@ -416,11 +505,17 @@ post("/api/questions/export", { questionId: id, format: exportFormat }, async (r
   return sendExport(reply, result, format, question.name);
 });
 
-post("/api/dashboard/cards", { questionId: id }, async req => {
+post("/api/dashboard/cards", { questionId: id, dashboardId: dashboardIdField }, async req => {
   const question = await editableCard(req, req.body.questionId);
   await transaction(db, async client => {
     await client.query("SELECT id FROM collections WHERE id = $1 FOR UPDATE", [question.collection_id]);
-    await placeQuestion(client, question.id, question.collection_id);
+    const { dashboardId } = req.body;
+    await requireDashboard(client, req.user, question.collection_id, dashboardId);
+    const { rows: [current] } = await client.query("SELECT on_dashboard, dashboard_id FROM questions WHERE id = $1", [question.id]);
+    if (current.on_dashboard && current.dashboard_id !== dashboardId) {
+      throw problem(409, "This question is already on another dashboard.");
+    }
+    await placeQuestion(client, question.id, question.collection_id, dashboardId);
   });
   return { ok: true };
 });
@@ -432,27 +527,29 @@ const dashboardScope = `q.on_dashboard AND q.collection_id = $1 AND ($2::boolean
   EXISTS (SELECT 1 FROM effective_source_access sa WHERE sa.user_id = $3 AND sa.source_id = q.source_id))`;
 
 app.get("/api/dashboard/tabs/:collectionId", {
-  schema: { params: { type: "object", required: ["collectionId"], properties: { collectionId: id } } },
+  schema: { params: { type: "object", required: ["collectionId"], properties: { collectionId: id } },
+    querystring: { type: "object", properties: { dashboardId: dashboardIdField } } },
 }, async req => {
   const { collectionId } = req.params;
-  await requireAccess(db, req.user, "collection", collectionId);
-  const { rows } = await db.query("SELECT id, name FROM dashboard_tabs WHERE collection_id = $1 ORDER BY id", [collectionId]);
+  const { dashboardId } = req.query;
+  await requireDashboard(db, req.user, collectionId, dashboardId);
+  const { rows } = await db.query("SELECT id, name FROM dashboard_tabs WHERE collection_id = $1 AND dashboard_id IS NOT DISTINCT FROM $2::integer ORDER BY id", [collectionId, dashboardId]);
   return rows;
 });
 
-post("/api/dashboard/tabs", { collectionId: id, name: string(80) }, async req => {
+post("/api/dashboard/tabs", { collectionId: id, dashboardId: dashboardIdField, name: string(80) }, async req => {
   requireRole(req, "author");
   const { collectionId } = req.body;
   const name = req.body.name.trim();
   if (!name || name.toLowerCase() === "overview") throw problem(400, "Choose a tab name other than Overview.");
-  await requireAccess(db, req.user, "collection", collectionId);
-  const { rows } = await db.query(`INSERT INTO dashboard_tabs(collection_id, name) VALUES ($1, $2)
-    ON CONFLICT DO NOTHING RETURNING id, name`, [collectionId, name]);
+  await requireDashboard(db, req.user, collectionId, req.body.dashboardId);
+  const { rows } = await db.query(`INSERT INTO dashboard_tabs(collection_id, name, dashboard_id) VALUES ($1, $2, $3)
+    ON CONFLICT DO NOTHING RETURNING id, name`, [collectionId, name, req.body.dashboardId]);
   if (!rows.length) throw problem(409, "A dashboard tab with that name already exists.");
   return rows[0];
 });
 
-post("/api/dashboard/layout", { collectionId: id, cards: {
+post("/api/dashboard/layout", { collectionId: id, dashboardId: dashboardIdField, cards: {
   type: "array", minItems: 1, items: {
     type: "object", required: ["id", "width", "height"], additionalProperties: false,
     properties: { id, width: { type: "integer", minimum: 3, maximum: 12 },
@@ -460,13 +557,13 @@ post("/api/dashboard/layout", { collectionId: id, cards: {
   },
 } }, async req => {
   requireRole(req, "author");
-  const { collectionId, cards } = req.body;
+  const { collectionId, dashboardId, cards } = req.body;
   return transaction(db, async client => {
     await client.query("SELECT id FROM collections WHERE id = $1 FOR UPDATE", [collectionId]);
-    await requireAccess(client, req.user, "collection", collectionId);
+    await requireDashboard(client, req.user, collectionId, dashboardId);
     const { rows } = await client.query(`SELECT q.id, q.dashboard_tab_id AS "tabId", COALESCE(q.card_position, q.id) AS position
-      FROM questions q WHERE ${dashboardScope} ORDER BY position, q.id`,
-      [collectionId, req.user.role === "admin", req.user.id]);
+      FROM questions q WHERE ${dashboardScope} AND q.dashboard_id IS NOT DISTINCT FROM $4::integer ORDER BY position, q.id`,
+      [collectionId, req.user.role === "admin", req.user.id, dashboardId]);
     const available = new Map(rows.map(card => [card.id, card.tabId]));
     if (cards.length !== rows.length || new Set(cards.map(card => card.id)).size !== cards.length ||
         cards.some(card => !available.has(card.id))) {
@@ -478,8 +575,8 @@ post("/api/dashboard/layout", { collectionId: id, cards: {
     const tabIds = cards.map(card => card.tabId === undefined ? available.get(card.id) : card.tabId);
     const targetIds = [...new Set(tabIds.filter(tabId => tabId !== null))];
     if (targetIds.length) {
-      const targets = await client.query("SELECT id FROM dashboard_tabs WHERE collection_id = $1 AND id = ANY($2)",
-        [collectionId, targetIds]);
+      const targets = await client.query("SELECT id FROM dashboard_tabs WHERE collection_id = $1 AND id = ANY($2) AND dashboard_id IS NOT DISTINCT FROM $3::integer",
+        [collectionId, targetIds, dashboardId]);
       if (targets.rowCount !== targetIds.length) throw problem(400, "Choose tabs from this dashboard.");
     }
     await client.query(`UPDATE questions q SET card_position = v.position, card_width = v.width,
@@ -529,8 +626,9 @@ post("/api/dashboard/cross-filter", { questionId: id, filterKey: crossFilterKeyS
   const { rows: [card] } = await db.query("SELECT chart_type FROM questions WHERE id = $1", [questionId]);
   if (filterKey && !crossChart(card?.chart_type)) throw problem(400, "Choose a bar or line chart.");
   if (filterKey?.includes(":")) {
-    const { rows } = await db.query(`SELECT q.sql_parameters FROM questions q WHERE ${dashboardScope} AND q.id <> $4`,
-      [question.collection_id, req.user.role === "admin", req.user.id, questionId]);
+    const { rows } = await db.query(`SELECT q.sql_parameters FROM questions q WHERE ${dashboardScope} AND q.id <> $4
+      AND q.dashboard_id IS NOT DISTINCT FROM $5::integer`,
+      [question.collection_id, req.user.role === "admin", req.user.id, questionId, question.dashboard_id]);
     if (!rows.some(row => row.sql_parameters.some(parameter =>
       parameter.binding === "custom" && parameterFilterKey(parameter) === filterKey))) {
       throw problem(400, "Choose a named filter used by another dashboard card.");
@@ -545,12 +643,56 @@ const crossFilterInput = {
   properties: { questionId: id, value: string(2000) },
 };
 
+const dashboardDestination = { collectionId: id, dashboardId: dashboardIdField };
 const dashboardFilterSchema = {
-  collectionId: id, start: date, end: date, category: categoryValue,
+  ...dashboardDestination, start: date, end: date, category: categoryValue,
+  relativeRange: { ...enumOf(...relativeRanges), default: "custom" },
   parameterFilters: parameterFilterSchema, crossFilter: crossFilterInput,
 };
 
-async function dashboardFilters({ collectionId, start, end, category, parameterFilters, crossFilter }, emitter) {
+post("/api/dashboard/views/list", dashboardDestination, async req => {
+  const { collectionId, dashboardId } = req.body;
+  await requireDashboard(db, req.user, collectionId, dashboardId);
+  const { rows } = await db.query(`SELECT id, name FROM dashboard_views
+    WHERE collection_id = $1 AND dashboard_id IS NOT DISTINCT FROM $2::integer AND owner_id = $3 ORDER BY created_at DESC, id`,
+  [collectionId, dashboardId, req.user.id]);
+  return rows;
+});
+
+post("/api/dashboard/views/save", { ...dashboardFilterSchema, name: string(80) }, async req => {
+  const { collectionId, dashboardId, name, ...filters } = req.body;
+  await requireDashboard(db, req.user, collectionId, dashboardId);
+  if (!name.trim()) throw problem(400, "Enter a view name.");
+  if (filters.relativeRange === "custom" && filters.start && filters.end && filters.start > filters.end) {
+    throw problem(400, "Start date must be on or before end date.");
+  }
+  const { rows: [view] } = await db.query(`INSERT INTO dashboard_views (collection_id, dashboard_id, owner_id, name, filters)
+    VALUES ($1, $2, $3, $4, $5) RETURNING id, name`, [collectionId, dashboardId, req.user.id, name.trim(), filters]);
+  return view;
+});
+
+post("/api/dashboard/views/open", { ...dashboardDestination, viewId: { type: "string", pattern: "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$" } }, async req => {
+  const { collectionId, dashboardId, viewId } = req.body;
+  await requireDashboard(db, req.user, collectionId, dashboardId);
+  const { rows: [view] } = await db.query(`SELECT id, name, filters FROM dashboard_views
+    WHERE collection_id = $1 AND dashboard_id IS NOT DISTINCT FROM $2::integer AND id = $3`,
+  [collectionId, dashboardId, viewId]);
+  if (!view) throw problem(404, "Dashboard view not found.");
+  if (view.filters.crossFilter) {
+    const { rows: [card] } = await db.query(`SELECT q.cross_filter_key AS key, q.chart_type AS type FROM questions q
+      WHERE ${dashboardScope} AND q.id = $4 AND q.dashboard_id IS NOT DISTINCT FROM $5::integer`,
+    [collectionId, req.user.role === "admin", req.user.id, view.filters.crossFilter.questionId, dashboardId]);
+    if (!card?.key || !crossChart(card.type)) view.filters.crossFilter = null;
+  }
+  return view;
+});
+
+async function dashboardFilters({ collectionId, dashboardId, start, end, relativeRange, category, parameterFilters, crossFilter }, emitter) {
+  if (relativeRange !== "custom") {
+    const { rows: [workspace] } = await db.query("SELECT time_zone FROM workspace_settings");
+    const timeZone = workspace?.time_zone;
+    ({ start, end } = dashboardDates(start, end, relativeRange, new Date(), timeZone && timeZone !== "device" ? timeZone : "UTC"));
+  }
   if (start && end && start > end) throw new Error("Start date must be on or before end date.");
   const baseFilters = { start, end, category, parameterFilters };
   let targetFilters = baseFilters;
@@ -559,7 +701,8 @@ async function dashboardFilters({ collectionId, start, end, category, parameterF
       throw problem(400, "This card is unavailable for cross-filtering.");
     }
     const { rows: links } = await db.query(`SELECT child_key FROM dashboard_filter_links
-      WHERE collection_id = $1 AND parent_key = $2`, [collectionId, emitter.crossFilterKey]);
+      WHERE collection_id = $1 AND parent_key = $2 AND dashboard_id IS NOT DISTINCT FROM $3::integer`,
+    [collectionId, emitter.crossFilterKey, dashboardId]);
     targetFilters = applyCrossFilter(baseFilters, emitter.crossFilterKey, crossFilter.value, links.map(link => link.child_key));
     if (targetFilters.start && targetFilters.end && targetFilters.start > targetFilters.end) {
       throw problem(400, "Start date must be on or before end date.");
@@ -572,7 +715,7 @@ async function runDashboardCard(user, collectionId, card, filters, rowLimit) {
   const { rows: [privateCard] } = await db.query(`SELECT p.sql, p.parameters, u.owner_id, u.collection_id
     FROM private_upload_cards p JOIN private_uploads u USING (table_name) WHERE p.question_id = $1`, [card.id]);
   if (privateCard) {
-    if (privateCard.collection_id !== collectionId || (user.role !== "admin" && privateCard.owner_id !== user.id)) {
+    if (user.dashboardShare || privateCard.collection_id !== collectionId || (user.role !== "admin" && privateCard.owner_id !== user.id)) {
       throw problem(403, "You do not have access to this file.");
     }
     return runPrivateCard(privateCard, filters.start, filters.end, filters.category, rowLimit);
@@ -580,16 +723,17 @@ async function runDashboardCard(user, collectionId, card, filters, rowLimit) {
   return run(user, card.sourceId, card, filters.start, filters.end, filters.category, filters.parameterFilters, rowLimit);
 }
 
-post("/api/dashboard/run", { ...dashboardFilterSchema, fresh: { type: "boolean", default: false } }, async req => {
-  const { collectionId, crossFilter, fresh } = req.body;
-  await requireAccess(db, req.user, "collection", collectionId);
+async function readDashboard(user, input) {
+  const { collectionId, dashboardId, crossFilter, fresh } = input;
+  await requireDashboard(db, user, collectionId, dashboardId);
   const { rows } = await db.query(`SELECT q.id, q.name, q.sql, q.sql_parameters AS parameters, q.visual_query AS visual,
     q.source_id AS "sourceId", q.x, q.y, q.chart_type AS "chartType", q.chart_options AS "chartOptions", q.card_width AS width, q.card_height AS height, q.dashboard_tab_id AS "tabId",
     q.cross_filter_key AS "crossFilterKey", s.revision, s.metadata_version AS "catalogVersion",
     (s.settings->>'restricted' = 'true' OR EXISTS (SELECT 1 FROM private_upload_cards p WHERE p.question_id = q.id)) AS restricted
-    FROM questions q JOIN sources s ON s.id = q.source_id WHERE ${dashboardScope} ORDER BY COALESCE(q.card_position, q.id), q.id`,
-    [collectionId, req.user.role === "admin", req.user.id]);
-  const filtersFor = await dashboardFilters(req.body, rows.find(row => row.id === crossFilter?.questionId));
+    FROM questions q JOIN sources s ON s.id = q.source_id WHERE ${dashboardScope} AND q.dashboard_id IS NOT DISTINCT FROM $4::integer
+    ORDER BY COALESCE(q.card_position, q.id), q.id`,
+    [collectionId, user.role === "admin", user.id, dashboardId]);
+  const filtersFor = await dashboardFilters(input, rows.find(row => row.id === crossFilter?.questionId));
   const cards = [];
   for (const { id, name, sql, visual, parameters, sourceId, x, y, chartType, chartOptions, width, height, tabId, crossFilterKey, revision, catalogVersion, restricted } of rows) {
     const customFilters = parameters.filter(parameter => parameter.binding === "custom")
@@ -599,43 +743,50 @@ post("/api/dashboard/run", { ...dashboardFilterSchema, fresh: { type: "boolean",
       ...(customFilters.length ? { customFilters } : {}) };
     try {
       const filters = filtersFor(id);
-      const key = queryCacheKey([req.user.id, req.user.role, collectionId, id, sourceId, revision, catalogVersion,
+      const key = queryCacheKey([user.id, user.role, collectionId, id, sourceId, revision, catalogVersion,
         sql, visual, parameters, filters.start, filters.end, filters.category, Object.entries(filters.parameterFilters).sort()]);
       const query = async () => {
         let result;
         try {
-          result = await runDashboardCard(req.user, collectionId, { id, sourceId, sql, visual, parameters }, filters);
+          result = await runDashboardCard(user, collectionId, { id, sourceId, sql, visual, parameters }, filters);
         } catch (error) {
-          if (error.statusCode !== 403) await recordQuestionHealth(db, id, new Date(), error);
+          if (!user.dashboardShare && error.statusCode !== 403) await recordQuestionHealth(db, id, new Date(), error);
           throw error;
         }
-        await recordQuestionHealth(db, id, new Date());
+        if (!user.dashboardShare) await recordQuestionHealth(db, id, new Date());
         return result;
       };
       // Model permissions must be checked on every run, including models introduced by SQL snippets.
       const hasReferences = mayReferenceModel(sql) || /\{\{\s*snippet\s*:/.test(sql ?? "");
-      const cached = restricted || hasReferences ? { result: await query() } : await readCachedQuery(key, query, { fresh });
+      const cached = user.role === "viewer" || restricted || hasReferences ? { result: await query() } : await readCachedQuery(key, query, { fresh });
       const { drillKeys, ...result } = cached.result;
-      const drill = drillKeys && req.user.role !== "viewer" ? {
+      const drill = drillKeys && user.role !== "viewer" ? {
         start: filters.start, end: filters.end, category: filters.category,
         keys: drillKeys, previousStage: Boolean(visual.stages?.length),
       } : undefined;
       cards.push({ ...card, result, drill, ...(cached.hit ? { cachedAt: new Date(cached.at).toISOString() } : {}) });
     } catch (error) {
-      if (error.statusCode === 403) continue;
-      cards.push({ ...card, error: req.user.role === "viewer" ? "This chart could not be loaded." : responseMessage(error) });
+      if (error.statusCode === 403 || user.dashboardShare) continue;
+      cards.push({ ...card, error: user.role === "viewer" ? "This chart could not be loaded." : responseMessage(error) });
     }
   }
   return cards;
-});
+}
+
+post("/api/dashboard/run", { ...dashboardFilterSchema, fresh: { type: "boolean", default: false } },
+  req => readDashboard(req.user, req.body));
+
+registerDashboardSharing(app, db, post, { key, id, dashboardIdField, requireDashboard,
+  readSharedDashboard: (user, { collectionId, dashboardId }) => readDashboard(user,
+    { collectionId, dashboardId, start: null, end: null, category: null, relativeRange: "custom", parameterFilters: {} }) });
 
 post("/api/dashboard/export", { ...dashboardFilterSchema, questionId: id, format: exportFormat }, async (req, reply) => {
-  const { collectionId, questionId, crossFilter, format } = req.body;
-  await requireAccess(db, req.user, "collection", collectionId);
+  const { collectionId, dashboardId, questionId, crossFilter, format } = req.body;
+  await requireDashboard(db, req.user, collectionId, dashboardId);
   const { rows } = await db.query(`SELECT q.id, q.name, q.sql, q.sql_parameters AS parameters,
     q.visual_query AS visual, q.source_id AS "sourceId", q.chart_type AS "chartType", q.cross_filter_key AS "crossFilterKey"
-    FROM questions q WHERE ${dashboardScope} AND q.id = ANY($4)`,
-  [collectionId, req.user.role === "admin", req.user.id, [questionId, crossFilter?.questionId ?? questionId]]);
+    FROM questions q WHERE ${dashboardScope} AND q.id = ANY($4) AND q.dashboard_id IS NOT DISTINCT FROM $5::integer`,
+  [collectionId, req.user.role === "admin", req.user.id, [questionId, crossFilter?.questionId ?? questionId], dashboardId]);
   const card = rows.find(row => row.id === questionId);
   if (!card) throw problem(404, "Dashboard card not found.");
   const filtersFor = await dashboardFilters(req.body, rows.find(row => row.id === crossFilter?.questionId));

@@ -6,7 +6,7 @@ import { Input } from "@/components/base/input/input";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/base/modal/modal";
 import { Choice } from "./choice";
 
-function LinkEditor({ collectionId, sources, filters, links, request, onLinks, onClose }) {
+function LinkEditor({ collectionId, dashboardId, sources, filters, links, request, onLinks, onClose }) {
   const { errorText } = useWorkspaceLanguage();
   const [form, setForm] = useState({ parentKey: "category" });
   const [tables, setTables] = useState([]);
@@ -48,7 +48,7 @@ function LinkEditor({ collectionId, sources, filters, links, request, onLinks, o
     setError("");
     try {
       const { parentKey, childKey, sourceId, parentColumn, childColumn } = form;
-      const link = await request("dashboard/linked-filters", { collectionId, parentKey, childKey,
+      const link = await request("dashboard/linked-filters", { collectionId, dashboardId, parentKey, childKey,
         sourceId: Number(sourceId), schema: table.schema, table: table.name, parentColumn, childColumn });
       onLinks([...links, link], childKey);
       onClose();
@@ -63,7 +63,7 @@ function LinkEditor({ collectionId, sources, filters, links, request, onLinks, o
     setBusy(true);
     setError("");
     try {
-      await request("dashboard/linked-filters/remove", { collectionId, linkId: link.id });
+      await request("dashboard/linked-filters/remove", { collectionId, dashboardId, linkId: link.id });
       onLinks(links.filter(item => item.id !== link.id), link.childKey);
     } catch (error) {
       setError(error.message);
@@ -132,8 +132,8 @@ function FilterLookup({ label, result, value, disabled, onChange, emptyLabel }) 
   </div>;
 }
 
-export function DashboardFilters({ author, collectionId, sources, customFilters, request, busy, editing,
-  start, setStart, end, setEnd, category, setCategory, parameterFilters, setParameterFilters, applyFilters, onClearFilters, onRefreshData }) {
+export function DashboardFilters({ author, collectionId, dashboardId, sources, customFilters, request, busy, editing,
+  start, setStart, end, setEnd, relativeRange, setRelativeRange, category, setCategory, parameterFilters, setParameterFilters, applyFilters, onClearFilters, onRefreshData }) {
   const { t, errorText } = useWorkspaceLanguage();
   const [links, setLinks] = useState(null);
   const [error, setError] = useState("");
@@ -156,36 +156,36 @@ export function DashboardFilters({ author, collectionId, sources, customFilters,
 
   useEffect(() => {
     let active = true;
-    request(`dashboard/linked-filters/${collectionId}`)
+    request(`dashboard/linked-filters/${collectionId}${dashboardId ? `?dashboardId=${dashboardId}` : ""}`)
       .then(result => { if (active) setLinks(result); })
       .catch(error => { if (active) setError(error.message); });
     return () => { active = false; };
-  }, [collectionId, request]);
+  }, [collectionId, dashboardId, request]);
 
   useEffect(() => {
     let active = true;
     if (links?.length) Promise.all(links.map(async link => {
       try {
-        return [link.id, await request("dashboard/linked-filters/options", { collectionId, linkId: link.id, field: "parent", parentValue: null })];
+        return [link.id, await request("dashboard/linked-filters/options", { collectionId, dashboardId, linkId: link.id, field: "parent", parentValue: null })];
       } catch (error) {
         return [link.id, { error: error.message }];
       }
     })).then(results => { if (active) setParents(Object.fromEntries(results)); });
     return () => { active = false; };
-  }, [links, collectionId, request]);
+  }, [links, collectionId, dashboardId, request]);
 
   useEffect(() => {
     let active = true;
     Promise.all(JSON.parse(signature).map(async ([linkId, parentValue]) => {
       if (!parentValue) return [linkId, { values: [] }];
       try {
-        return [linkId, await request("dashboard/linked-filters/options", { collectionId, linkId, field: "child", parentValue })];
+        return [linkId, await request("dashboard/linked-filters/options", { collectionId, dashboardId, linkId, field: "child", parentValue })];
       } catch (error) {
         return [linkId, { error: error.message }];
       }
     })).then(results => { if (active) setChildren({ signature, data: Object.fromEntries(results) }); });
     return () => { active = false; };
-  }, [signature, collectionId, request]);
+  }, [signature, collectionId, dashboardId, request]);
 
   function changeFilter(key, value) {
     if (key === "category") setCategory(value);
@@ -221,8 +221,13 @@ export function DashboardFilters({ author, collectionId, sources, customFilters,
 
   return <>
     <form className="panel filters" aria-label={t("Dashboard filters")} onSubmit={applyFilters}>
-      <Input label={t("Start date")} type="date" value={start} onChange={setStart} isDisabled={editing} />
-      <Input label={t("End date")} type="date" value={end} onChange={setEnd} isDisabled={editing} />
+      <Choice label={t("Date range")} value={relativeRange} onChange={setRelativeRange} disabled={busy || editing}
+        options={[["custom", t("Custom dates")], ["last7", t("Last 7 days")],
+          ["last30", t("Last 30 days")], ["last90", t("Last 90 days")]]} />
+      {relativeRange === "custom" && <>
+        <Input label={t("Start date")} type="date" value={start} onChange={setStart} isDisabled={editing} />
+        <Input label={t("End date")} type="date" value={end} onChange={setEnd} isDisabled={editing} />
+      </>}
       {lookup("category", t("Category")) ?? <Input label={t("Category")} type="text" leadingIcon={RiFilter3Line}
         placeholder={t("All categories")} value={category} onChange={value => changeFilter("category", value)}
         maxLength={500} isDisabled={editing} />}
@@ -243,7 +248,7 @@ export function DashboardFilters({ author, collectionId, sources, customFilters,
         onClick={() => setManage(true)}>{t("Linked filters")}</Button>}
     </form>
     {error && <p role="alert" className="text-body-regular text-text-error-primary">{errorText(error)}</p>}
-    {manage && <LinkEditor collectionId={collectionId} sources={sources} filters={names} links={links}
+    {manage && <LinkEditor collectionId={collectionId} dashboardId={dashboardId} sources={sources} filters={names} links={links}
       request={request} onClose={() => setManage(false)} onLinks={(next, childKey) => {
         setLinks(next);
         setParameterFilters(current => {

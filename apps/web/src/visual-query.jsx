@@ -25,7 +25,7 @@ function remapFields(query, mapField, keepFilter) {
   };
 }
 
-export function VisualQuery({ sources, sourceId, setSourceId, tables, catalogVersion, collectionId, request, perform, busy, onSaved, Chart, initialChartType = "bar" }) {
+export function VisualQuery({ sources, sourceId, setSourceId, tables, catalogVersion, collectionId, dashboardId, request, perform, busy, onSaved, Chart, initialChartType = "bar" }) {
   const { t, errorText } = useWorkspaceLanguage();
   const [picked, setPicked] = useState(null);
   const [query, setQuery] = useState(initial);
@@ -172,7 +172,7 @@ export function VisualQuery({ sources, sourceId, setSourceId, tables, catalogVer
 
   function save(addToDashboard) {
     perform(async () => {
-      await request("visual/questions", { sourceId: Number(sourceId), name: name.trim(), collectionId, visual: definition(), chartType, chartOptions, addToDashboard });
+      await request("visual/questions", { sourceId: Number(sourceId), name: name.trim(), collectionId, dashboardId, visual: definition(), chartType, chartOptions, addToDashboard });
       await onSaved(addToDashboard);
     });
   }

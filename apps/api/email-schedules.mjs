@@ -105,7 +105,7 @@ export function registerEmailSchedules(app, db, post, run) {
     const { rows } = await db.query(`SELECT q.id, q.name, q.source_id AS "sourceId", q.sql,
         q.visual_query AS visual, q.sql_parameters AS parameters, t.name AS tab
       FROM questions q LEFT JOIN dashboard_tabs t ON t.id = q.dashboard_tab_id
-      WHERE q.collection_id = $1 AND CASE WHEN $2::integer IS NULL THEN q.on_dashboard ELSE q.id = $2 END
+      WHERE q.collection_id = $1 AND CASE WHEN $2::integer IS NULL THEN q.on_dashboard AND q.dashboard_id IS NULL ELSE q.id = $2 END
       ORDER BY q.dashboard_tab_id NULLS FIRST, COALESCE(q.card_position, q.id), q.id`,
     [job.collectionId, job.kind === "alert" ? job.questionId : null]);
     const link = new URL("/", process.env.DATAMOON_EMAIL_BASE_URL ?? process.env.DATAMOON_PUBLIC_ORIGIN ??

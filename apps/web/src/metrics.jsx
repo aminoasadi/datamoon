@@ -6,7 +6,7 @@ import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { ChartTable } from "./chart-table";
 import { Choice } from "./choice";
 
-export function Metrics({ sources, request, onOpen, onDashboard }) {
+export function Metrics({ sources, request, onOpen, onDashboard, collectionId, dashboardId }) {
   const { errorText } = useWorkspaceLanguage();
   const [selectedSource, setSource] = useState("");
   const [items, setItems] = useState([]);
@@ -88,6 +88,7 @@ export function Metrics({ sources, request, onOpen, onDashboard }) {
     try {
       const grouped = Boolean(metric.definition.group);
       await request("questions", { sourceId: Number(source), collectionId: metric.collectionId, name: metric.name,
+        dashboardId: metric.collectionId === collectionId ? dashboardId : null,
         ...queryFor(metric), x: grouped ? "dimension" : "value", y: "value", chartType: grouped ? "bar" : "kpi", addToDashboard: true });
       await onDashboard(metric.collectionId);
     } catch (err) { setError(err.message); }
