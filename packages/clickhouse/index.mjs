@@ -20,7 +20,7 @@ async function request(settings, sql, values = []) {
   url.search = new URLSearchParams(options).toString();
   values.forEach((value, index) => url.searchParams.set(`param_dm${index + 1}`, parameter(value)));
   const response = await fetch(url, {
-    method: "POST", body: sql, redirect: "error", signal: AbortSignal.timeout(10000),
+    method: "POST", body: sql, redirect: "error", signal: AbortSignal.timeout(settings.timeoutMs ?? 10000),
     headers: { Authorization: `Basic ${Buffer.from(`${settings.user}:${settings.password}`).toString("base64")}`,
       "Content-Type": "text/plain" },
   });

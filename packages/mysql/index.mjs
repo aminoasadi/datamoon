@@ -13,13 +13,14 @@ async function withSource(settings, task) {
     connectTimeout: 4000, multipleStatements: false, dateStrings: true,
     timezone: "Z", supportBigNumbers: true, bigNumberStrings: true,
   });
+  const queryTimeout = settings.timeoutMs ?? 8000;
   let timeout;
   const deadline = new Promise((_, reject) => {
     timeout = setTimeout(() => reject(Object.assign(new Error("The query exceeded the execution time limit."),
-      { code: "ER_QUERY_TIMEOUT" })), 10000);
+      { code: "ER_QUERY_TIMEOUT" })), queryTimeout + 2000);
   });
   async function run() {
-    const timeoutSetting = settings.engine === "mariadb" ? "max_statement_time = 8" : "max_execution_time = 8000";
+    const timeoutSetting = settings.engine === "mariadb" ? `max_statement_time = ${queryTimeout / 1000}` : `max_execution_time = ${queryTimeout}`;
     await connection.query(`SET SESSION time_zone = '+00:00', ${timeoutSetting}`);
     // Match the SQL template scanner's quote rules while retaining other server modes.
     await connection.query(`SET SESSION sql_mode = TRIM(BOTH ',' FROM

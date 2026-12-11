@@ -121,13 +121,17 @@ Select **ClickHouse** under **Data sources → Database engine**. Enter the Clic
 
 DataMoon's internal application database uses PostgreSQL.
 
-## Email dashboards and query alerts
+## Schedule dashboard reports and query alerts
 
-Administrators can open **Email and alerts** on a dashboard. Choose a recipient with a DataMoon account, the recurrence in minutes, and optionally a first run date and time. **Run now** queues work for the scheduler. **Pause** and **Resume** control recurring delivery.
+Administrators can open **Scheduled reports** on a dashboard. Choose a recipient with a DataMoon account, the recurrence in minutes, and optionally a first run date and time. To give the schedule its own filters, apply them on the dashboard first, then select **Use the dashboard’s currently applied filters** when saving the schedule. Alternatively enter a report-specific date range and category in the schedule form. The schedule stores a copy. Relative dates are evaluated each run. **Run now** queues work for the scheduler. **Pause** and **Resume** control recurring delivery.
 
-A dashboard email includes a link and a short text summary of accessible cards across all tabs. A query alert names a saved question, a numerical result column, a comparison, and a threshold. It checks up to 500 returned rows and sends when any meets the condition, stays quiet while it remains true, and re-arms after a check returns false. Scheduled runs query fresh data with saved defaults and check the recipient's permissions each time. Failed deliveries are retried, and an interrupted SMTP delivery can be retried after the mail server accepted it.
+A dashboard email includes a link and a short text summary of accessible cards across all tabs. Choose CSV or Excel to attach up to 2,000 rows per chart, with an 8 MiB total attachment limit. Scheduled reports cover up to 20 charts. Set `DATAMOON_SLACK_WEBHOOK_URL` to an [incoming Slack webhook](https://api.slack.com/messaging/webhooks) to send summaries and links to its channel. Slack output uses the selected DataMoon account’s collection and data-source access. Choose an account whose data may be shared with that channel. Attachments are delivered by email. A query alert names a saved question, a numerical result column, a comparison, and a threshold. It checks up to 500 returned rows and sends when any meets the condition, stays quiet while it remains true, and re-arms after a check returns false. Scheduled runs query fresh data with saved defaults and check the recipient's permissions each time. Failed deliveries are retried, and an interrupted SMTP delivery can be retried after the mail server accepted it.
 
 Set `DATAMOON_SMTP_URL`, `DATAMOON_MAIL_FROM`, and `DATAMOON_EMAIL_BASE_URL` for delivery and dashboard links. For local Compose testing, run `docker compose --profile mail up -d mailpit`, set SMTP to `smtp://mailpit:1025`, and open the Mailpit inbox at `http://127.0.0.1:8025`. Use `smtp://127.0.0.1:1025` for a DataMoon process running directly on the host.
+
+## Run SQL in the background
+
+In **SQL questions**, select **Run in background**. The job stays queued while you use other pages. Reopen **Background queries** in the SQL editor to load the result. Each user can have five pending jobs. Runs allow up to 90 seconds and results up to 1,000 rows and 5 MiB, subject to the source’s own limits. Results expire after 24 hours and remain subject to source and model permissions.
 
 ## Invite teammates and manage groups
 
@@ -140,6 +144,16 @@ Users inherit access from all their groups and keep any direct permissions. Remo
 In **Admin → Data transforms**, choose a source and a SQL query or saved model. Preview its output, then select **Save and run**. Leave the interval empty for manual runs, or set a refresh interval in minutes. Inspect recent attempts in **Jobs**. Select **Query output** to open the materialized table in the regular SQL editor and build a dashboard card from it.
 
 The destination is the managed PostgreSQL database used by **CSV uploads**. Access to that source includes its transform output tables, so review its source grants before saving. Refreshes replace the full output atomically and retain the previous table if the query or write fails. Each snapshot is bounded to 10,000 rows and the connector's export byte limit. A truncated result is rejected. SQL runs with the original source's read-only credentials. Transform snapshots are separate tables, and existing model references keep querying live data.
+
+For an incremental transform, choose **Incremental refresh** in a new SQL transform. The query must return a stable unique key and a nonnegative integer watermark that increases when a row changes. Use the named parameter with an inclusive comparison:
+
+```sql
+SELECT order_id, amount, change_id
+FROM public.order_updates
+WHERE ({{watermark}} IS NULL OR change_id >= {{watermark}})
+```
+
+DataMoon starts with a NULL checkpoint and then reads the checkpoint from the destination table. It inserts new keys and updates changed keys in one transaction. Repeating the checkpoint includes changes that share the latest watermark. An oversized or invalid batch leaves the destination as it was. Use a full refresh when you need to remove rows deleted at the source.
 
 The connections form also supports **MariaDB** using the MySQL-compatible SQL editor, named parameters, catalog and dashboard execution.
 

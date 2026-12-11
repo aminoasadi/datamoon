@@ -64,6 +64,19 @@ async function importTable(client, name, parsed, readerName, replace = false, pr
   await client.query("BEGIN");
   try {
     let { columns, data } = parsed;
+    const incremental = typeof replace === "object" && replace !== null;
+    let conflict = "";
+    if (incremental) {
+      const key = identifier(replace.key);
+      const watermark = identifier(replace.watermark);
+      const definition = columns.map(column => `${identifier(column.name)} ${column.type}`).join(", ");
+      await client.query(`CREATE TABLE IF NOT EXISTS ${table} (${definition},
+        PRIMARY KEY (${key}), CHECK (${watermark} IS NOT NULL))`);
+      const assignments = columns.filter(column => column.name !== replace.key)
+        .map(column => `${identifier(column.name)} = EXCLUDED.${identifier(column.name)}`).join(", ");
+      conflict = ` ON CONFLICT (${key}) DO UPDATE SET ${assignments}
+        WHERE EXCLUDED.${watermark} >= destination.${watermark}`;
+    }
     if (replace === "refresh") {
       await client.query(`LOCK TABLE ${table} IN SHARE ROW EXCLUSIVE MODE`);
       const { rows: existing } = await client.query(`SELECT column_name AS name, data_type AS type
@@ -81,7 +94,7 @@ async function importTable(client, name, parsed, readerName, replace = false, pr
       }));
       columns = existing;
       await client.query(`DELETE FROM ${table}`);
-    } else {
+    } else if (!incremental) {
       if (replace) await client.query(`DROP TABLE IF EXISTS ${table}`);
       const definition = columns.map(column => `${identifier(column.name)} ${column.type}`).join(", ");
       await client.query(`CREATE TABLE ${table} (${definition})`);
@@ -90,8 +103,9 @@ async function importTable(client, name, parsed, readerName, replace = false, pr
     const names = columns.map(column => identifier(column.name)).join(", ");
     for (let offset = 0; offset < data.length; offset += 500) {
       const rows = data.slice(offset, offset + 500).map(row =>
-        Object.fromEntries(columns.map((column, index) => [column.name, replace !== true && row[index] === "" ? null : row[index]])));
-      await client.query(`INSERT INTO ${table} (${names}) SELECT * FROM jsonb_to_recordset($1::jsonb) AS csv(${definition})`, [JSON.stringify(rows)]);
+        Object.fromEntries(columns.map((column, index) => [column.name, !incremental && replace !== true && row[index] === "" ? null : row[index]])));
+      await client.query(`INSERT INTO ${table} AS destination (${names}) SELECT * FROM jsonb_to_recordset($1::jsonb) AS csv(${definition})${conflict}`,
+        [JSON.stringify(rows)]);
     }
     if (privateUpload) {
       // Existing deployments may grant the shared reader SELECT through default privileges.
@@ -100,7 +114,9 @@ async function importTable(client, name, parsed, readerName, replace = false, pr
         "SELECT has_table_privilege($1, $2, 'SELECT') AS readable", [readerName, table]);
       if (access.readable) throw problem(503, "The shared CSV reader must have no privileges on private tables.");
     } else if (replace !== "refresh") await client.query(`GRANT SELECT ON ${table} TO ${identifier(readerName)}`);
+    const count = incremental ? (await client.query(`SELECT count(*)::int AS count FROM ${table}`)).rows[0].count : data.length;
     await client.query("COMMIT");
+    return count;
   } catch (error) {
     await client.query("ROLLBACK");
     if (error.code === "42P07" || error.code === "23505") throw problem(409, "An imported table with this name already exists.");
@@ -127,6 +143,18 @@ export function snapshotTable(result, previousColumns) {
     return { name, type: type || "text" };
   });
   return { columns, data };
+}
+
+export async function readIncrementalState(table, watermark) {
+  const reader = new pg.Client({ connectionString: csvReaderUrl, connectionTimeoutMillis: 4000, statement_timeout: 15000 });
+  try {
+    await reader.connect();
+    const { rows: columns } = await reader.query(`SELECT column_name AS name, data_type AS type FROM information_schema.columns
+      WHERE table_schema = 'uploads' AND table_name = $1 ORDER BY ordinal_position`, [table]);
+    if (!columns.length) return { columns: null, cursor: null };
+    const { rows: [row] } = await reader.query(`SELECT max(${identifier(watermark)})::text AS cursor FROM uploads.${identifier(table)}`);
+    return { columns, cursor: row.cursor };
+  } finally { await reader.end(); }
 }
 
 export async function storeManagedTable(db, table, parsed, replace = false, privateUpload = false) {
@@ -159,8 +187,8 @@ export async function storeManagedTable(db, table, parsed, replace = false, priv
       INSERT INTO sources(name, settings) VALUES ('CSV uploads', '{"engine":"postgres","managed":"csv"}')
       ON CONFLICT ((settings->>'managed')) WHERE settings->>'managed' = 'csv'
       DO UPDATE SET settings = sources.settings RETURNING id`);
-    await importTable(writer, table, parsed, readerName, replace, privateUpload);
-    return rows[0].id;
+    const rowCount = await importTable(writer, table, parsed, readerName, replace, privateUpload);
+    return typeof replace === "object" ? { sourceId: rows[0].id, rowCount } : rows[0].id;
   } finally {
     await writer.end();
   }

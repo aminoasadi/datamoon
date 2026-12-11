@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import pg from "pg";
 
@@ -13,7 +15,7 @@ const url = new URL("/api/", smokeUrl ?? `http://127.0.0.1:${port}`);
 const smokeDemoHost = process.env.DATAMOON_SMOKE_DEMO_HOST ?? (smokeUrl ? "demo-db" : "127.0.0.1");
 const smokeDemoPort = Number(process.env.DATAMOON_SMOKE_DEMO_PORT ?? demoPort);
 
-test("authentication, authoring, dashboard sharing, and grant revocation", { skip: !appDatabaseUrl && !smokeUrl, timeout: 30000 }, async t => {
+test("authentication, authoring, dashboard sharing, and grant revocation", { skip: !appDatabaseUrl && !smokeUrl, timeout: 65000 }, async t => {
   if (!smokeUrl) {
     const db = new pg.Client({ connectionString: appDatabaseUrl });
     await db.connect();
@@ -774,6 +776,105 @@ test("authentication, authoring, dashboard sharing, and grant revocation", { ski
       sourceMap: [{ from: sourceId, to: sourceId }], preview: false }, admin)).data;
     assert.deepEqual((await call("dashboard/run", { ...dashboard, collectionId: restored.collectionId }, admin)).data, []);
   });
+  async function waitFor(read, ready, timeout = 15000) {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      const value = await read();
+      if (ready(value)) return value;
+      await delay(200);
+    }
+    assert.fail("The scheduled job did not reach its expected state.");
+  }
+
+  await t.test("long SQL runs in the background and results remain private and subject to source access", async () => {
+    await call("admin/grants", { userId: authorId, collectionIds: [], sourceIds: [sourceId] }, admin);
+    const input = { sourceId, sql: "SELECT 42 AS value FROM pg_sleep(8.25)", start: null, end: null };
+    const queued = (await call("background-queries", input, author, 202)).data;
+    assert.equal(queued.status, "queued");
+    await call(`background-queries/${queued.id}`, undefined, admin, 404);
+    await call("background-queries", input, viewer, 403);
+    const get = async () => (await call(`background-queries/${queued.id}`, undefined, author)).data;
+    const completed = await waitFor(get, job => ["succeeded", "failed"].includes(job.status));
+    assert.equal(completed.status, "succeeded", completed.error);
+    assert.deepEqual(completed.result.rows, [{ value: 42 }]);
+    assert.equal(completed.input.sql, input.sql);
+    const cachedExport = await exportFile("background-queries/export", { jobId: queued.id, format: "csv" }, author);
+    assert.equal(await cachedExport.text(), "value\r\n42\r\n");
+    await call("admin/grants", { userId: authorId, collectionIds: [], sourceIds: [] }, admin);
+    await call(`background-queries/${queued.id}`, undefined, author, 403);
+    assert.deepEqual((await call("background-queries", undefined, author)).data, []);
+  });
+
+  if (process.env.DATAMOON_TEST_REPORT_CAPTURE) {
+    await t.test("a scheduled report sends a filtered CSV from the requested named dashboard", async () => {
+      const collection = (await call("admin/collections", { name: "Filtered delivery QA" }, admin)).data;
+      const collectionId = collection.id;
+      const { id: dashboardId } = (await call("dashboard/create", { collectionId, name: "Customer sales" }, admin)).data;
+      await call("admin/grants", { userId: viewerId, collectionIds: [collectionId], sourceIds: [sourceId] }, admin);
+      const visual = { schema: "public", table: "orders", groupBy: "category", aggregation: "sum", measure: "amount",
+        grain: "", filters: [], dashboardCategory: "category", dashboardDate: "ordered_at", sort: "group_asc", limit: 50 };
+      await call("visual/questions", { collectionId, dashboardId, sourceId, name: "Filtered report chart", visual, addToDashboard: true }, admin);
+      await call("visual/questions", { collectionId, sourceId, name: "Default chart only", visual, addToDashboard: true }, admin);
+      const { data: schedule } = await call("email-schedules", { collectionId, dashboardId, recipientId: viewerId,
+        kind: "dashboard", channel: "email", attachment: "csv", filters: { category: "Services" }, minutes: 1440 }, admin);
+      await call("email-schedules/state", { scheduleId: schedule.id, action: "run" }, admin);
+      const report = await waitFor(async () => (await call(`email-schedules/${collectionId}?dashboardId=${dashboardId}`, undefined, admin))
+        .data.schedules.find(item => item.id === schedule.id), row => Boolean(row.lastStatus));
+      assert.equal(report.lastStatus, "Sent");
+      const message = await readFile(process.env.DATAMOON_TEST_REPORT_CAPTURE, "utf8");
+      assert.match(message, /Content-Disposition: attachment; filename=.+Filtered report chart[.]csv/);
+      assert.doesNotMatch(message, /Default chart only/);
+      const body = /Content-Disposition: attachment;[^\r\n]*\r?\n\r?\n([A-Za-z0-9+/=\r\n]+)\r?\n--/.exec(message);
+      assert.ok(body, "SMTP captured the encoded CSV attachment");
+      const csv = Buffer.from(body[1], "base64").toString();
+      assert.match(csv, /Services,9100[.]00/);
+      assert.doesNotMatch(csv, /Software/);
+      if (process.env.DATAMOON_TEST_SLACK_CAPTURE) {
+        const { data: slack } = await call("email-schedules", { collectionId, dashboardId, recipientId: viewerId,
+          kind: "dashboard", channel: "slack", filters: { category: "Services" }, minutes: 1440 }, admin);
+        await call("email-schedules/state", { scheduleId: slack.id, action: "run" }, admin);
+        const delivery = await waitFor(async () => (await call(`email-schedules/${collectionId}?dashboardId=${dashboardId}`, undefined, admin))
+          .data.schedules.find(item => item.id === slack.id), row => Boolean(row.lastStatus));
+        assert.equal(delivery.lastStatus, "Sent");
+        const captured = JSON.parse(await readFile(process.env.DATAMOON_TEST_SLACK_CAPTURE, "utf8"));
+        assert.match(captured.text, /Services/);
+        assert.doesNotMatch(captured.text, /Software|Default chart only/);
+        assert.equal(captured.unfurl_links, false);
+      }
+    });
+  }
+
+  if (!smokeUrl && process.env.DATAMOON_TEST_INCREMENTAL) {
+    await t.test("incremental transform upserts changes and retains unchanged destination rows", async t => {
+      const table = `reporting_delta_${randomBytes(6).toString("hex")}`;
+      const connection = new URL(appDatabaseUrl);
+      connection.pathname = "/demo";
+      const source = new pg.Client({ connectionString: connection.href });
+      await source.connect();
+      t.after(async () => { try { await source.query(`DROP TABLE IF EXISTS public.${table}`); } finally { await source.end(); } });
+      await source.query(`CREATE TABLE public.${table}(id text PRIMARY KEY, amount int, change_id int);
+        INSERT INTO public.${table} VALUES ('a',10,1),('b',20,2);
+        GRANT SELECT ON public.${table} TO datamoon_reader`);
+      const sql = `SELECT id, amount, change_id FROM public.${table} WHERE ({{watermark}} IS NULL OR change_id >= {{watermark}})`;
+      const spec = { sourceId, sql, incrementalKey: "id", watermarkColumn: "change_id" };
+      await call("admin/transforms/preview", spec, admin);
+      const { data: job } = await call("admin/transforms", { ...spec, name: "Incremental ledger", intervalMinutes: null }, admin);
+      const get = async () => (await call("admin/transforms", undefined, admin)).data.transforms.find(item => item.id === job.id);
+      const first = await waitFor(get, item => Boolean(item.lastStatus));
+      assert.equal(first.lastStatus, "Materialized");
+      assert.equal(first.rowCount, 2);
+      await source.query(`UPDATE public.${table} SET amount = 15, change_id = 3 WHERE id = 'a';
+        INSERT INTO public.${table} VALUES ('c',25,3)`);
+      await call("admin/transforms/run", { id: job.id }, admin);
+      const second = await waitFor(get, item => item.rowCount === 3);
+      const query = { sourceId: second.outputSourceId, sql: `SELECT * FROM uploads."${second.outputTable}" ORDER BY id`, start: null, end: null };
+      const result = (await call("preview", query, admin)).data;
+      assert.deepEqual(result.rows.map(row => [row.id, Number(row.amount), Number(row.change_id)]), [["a",15,3],["b",20,2],["c",25,3]]);
+      await call("admin/transforms/run", { id: job.id }, admin);
+      await waitFor(get, item => item.lastSuccess > second.lastSuccess);
+      assert.deepEqual((await call("preview", query, admin)).data.rows, result.rows);
+    });
+  }
   await t.test("profile settings are personal and changing a local password revokes other sessions", async () => {
     await call("admin/settings/general", { name: "Private workspace", appearance: "dark" }, viewer, 403);
     await call("admin/settings/general", { name: "Moon Lab", appearance: "dark" }, admin);

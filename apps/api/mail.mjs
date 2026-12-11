@@ -5,7 +5,7 @@ const from = process.env.DATAMOON_MAIL_FROM;
 export const mailEnabled = Boolean(smtpUrl && from);
 
 let transport;
-export function sendMail({ to, subject, text }) {
+export function sendMail({ to, subject, text, attachments }) {
   if (!mailEnabled) throw new Error("SMTP is not configured.");
   if (!transport) {
     const smtp = new URL(smtpUrl);
@@ -15,6 +15,6 @@ export function sendMail({ to, subject, text }) {
     }
     transport = nodemailer.createTransport(smtp.href);
   }
-  return transport.sendMail({ from, to: { address: to, name: "" }, subject, text,
+  return transport.sendMail({ from, to: { address: to, name: "" }, subject, text, attachments,
     disableFileAccess: true, disableUrlAccess: true });
 }

@@ -8,7 +8,7 @@ function sourceClient(settings) {
     ...settings,
     ...(!settings.connectionString && { ssl: settings.ssl ? { rejectUnauthorized: true } : false }),
     connectionTimeoutMillis: 4000,
-    statement_timeout: 8000,
+    statement_timeout: settings.timeoutMs ?? 8000,
   });
 }
 

@@ -18,12 +18,18 @@ function TransformEditor({ draft, sources, request, onSaved, onCancel }) {
   const [model, setModel] = useState(String(draft?.modelId ?? ""));
   const [models, setModels] = useState([]);
   const [sql, setSql] = useState(draft?.sql ?? "");
+  const [refresh, setRefresh] = useState(draft?.incrementalKey ? "incremental" : "full");
+  const [incrementalKey, setIncrementalKey] = useState(draft?.incrementalKey ?? "");
+  const [watermarkColumn, setWatermarkColumn] = useState(draft?.watermarkColumn ?? "");
   const [minutes, setMinutes] = useState(String(draft?.intervalMinutes ?? ""));
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const intervalMinutes = parseInterval(minutes);
-  const validQuery = source && (type === "sql" ? sql.trim() : model);
+  const isIncremental = type === "sql" && refresh === "incremental";
+  const definitionLocked = Boolean(draft?.incrementalKey);
+  const validQuery = source && (type === "sql" ? sql.trim() : model) &&
+    (!isIncremental || (incrementalKey.trim() && watermarkColumn.trim() && incrementalKey.trim() !== watermarkColumn.trim()));
   const validInterval = intervalMinutes === null || (Number.isInteger(intervalMinutes) && intervalMinutes >= 1 && intervalMinutes <= 43200);
 
   useEffect(() => {
@@ -39,7 +45,8 @@ function TransformEditor({ draft, sources, request, onSaved, onCancel }) {
     setError("");
     try {
       const payload = { sourceId: Number(source), sql: type === "sql" ? sql.trim() : "",
-        modelId: type === "model" ? Number(model) : null };
+        modelId: type === "model" ? Number(model) : null,
+        incrementalKey: isIncremental ? incrementalKey.trim() : "", watermarkColumn: isIncremental ? watermarkColumn.trim() : "" };
       if (save) {
         await request("admin/transforms", { ...payload, id: draft?.id ?? null, name: name.trim(), intervalMinutes });
         onSaved();
@@ -55,15 +62,23 @@ function TransformEditor({ draft, sources, request, onSaved, onCancel }) {
     <div className="form-grid">
       <Input label={t("Transform name")} value={name} onChange={setName} maxLength={120} isDisabled={busy} />
       <Choice label={t("Source")} value={source} options={sources.map(item => [String(item.id), item.name])}
-        onChange={value => { setSource(value); setModel(""); setModels([]); setPreview(null); }} disabled={busy} />
-      <Choice label={t("Definition")} value={type} options={types.map(([id, label]) => [id, t(label)])} onChange={value => { setType(value); setPreview(null); }} disabled={busy} />
+        onChange={value => { setSource(value); setModel(""); setModels([]); setPreview(null); }} disabled={busy || definitionLocked} />
+      <Choice label={t("Definition")} value={type} options={types.map(([id, label]) => [id, t(label)])} onChange={value => { setType(value); setPreview(null); }} disabled={busy || definitionLocked} />
+      {type === "sql" && <Choice label={t("Refresh mode")} value={refresh} options={[["full", t("Full refresh")], ["incremental", t("Incremental refresh")]]}
+        onChange={setRefresh} disabled={busy || Boolean(draft)} />}
+      {isIncremental && <>
+        <Input label={t("Unique key column")} value={incrementalKey} onChange={setIncrementalKey} maxLength={63} isDisabled={busy || definitionLocked} />
+        <Input label={t("Integer watermark column")} value={watermarkColumn} onChange={setWatermarkColumn} maxLength={63} isDisabled={busy || definitionLocked} />
+      </>}
       <Input label={t("Refresh every (minutes)")} type="number" min={1} max={43200} step={1} placeholder={t("Manual only")}
         value={minutes} onChange={setMinutes} isDisabled={busy} />
     </div>
     {type === "model" ? <Choice label={t("Saved model")} value={model} options={models.map(item => [String(item.id), item.name])}
       onChange={value => { setModel(value); setPreview(null); }} disabled={busy} />
       : <Textarea label={t("Transform SQL")} value={sql} onChange={value => { setSql(value); setPreview(null); }} rows={5}
-        maxLength={20000} placeholder="SELECT category, SUM(amount) AS revenue FROM public.orders GROUP BY category" isDisabled={busy} />}
+        maxLength={20000} placeholder="SELECT category, SUM(amount) AS revenue FROM public.orders GROUP BY category" isDisabled={busy || definitionLocked} />}
+    {isIncremental && <p className="text-caption-1-regular text-text-secondary">{t("Return a unique key and an increasing integer watermark. Use the named watermark parameter in SQL, including rows equal to the checkpoint.")}
+      <code dir="ltr" className="block">WHERE ({"{{watermark}}"} IS NULL OR change_id &gt;= {"{{watermark}}"})</code></p>}
     <p className="text-caption-1-regular text-text-secondary">
       The output is a new table in CSV uploads. Anyone with access to that destination source can query it.
     </p>
@@ -128,7 +143,7 @@ export function Transforms({ sources, request, onOpenOutput }) {
         {data.transforms.map(job => <article className="question-row" key={job.id}>
           <div className="min-w-0">
             <h3 className="text-body-medium">{job.name}</h3>
-            <p className="text-caption-1-regular text-text-secondary">{job.model || job.source} · {job.lastStatus || "Queued"} · {job.intervalMinutes ? `Every ${job.intervalMinutes} min` : "Manual"}</p>
+            <p className="text-caption-1-regular text-text-secondary">{job.model || job.source}{job.incrementalKey ? ` · ${t("Incremental refresh")}` : ""} · {job.lastStatus || "Queued"} · {job.intervalMinutes ? `Every ${job.intervalMinutes} min` : "Manual"}</p>
             <p className="text-caption-1-regular text-text-secondary">{t("Next run")} {formatTime(job.nextRun)} · Last successful refresh {formatTime(job.lastSuccess)}</p>
             {job.outputSourceId && <p className="text-caption-1-regular break-all">uploads.{job.outputTable} · {job.rowCount} rows</p>}
           </div>

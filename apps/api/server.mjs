@@ -1,3 +1,4 @@
+import { registerBackgroundQueries } from "./background-queries.mjs";
 import { registerDashboardSharing } from "./dashboard-sharing.mjs";
 import { enforceViewerPolicy, hasViewerPolicy, registerViewerPolicies } from "./viewer-data-policies.mjs";
 import { dashboardDates, relativeRanges } from "./dashboard-dates.mjs";
@@ -313,11 +314,12 @@ app.get("/api/sources/:id/relationships", {
     visible(row.fromSchema, row.fromTable, row.fromColumns) && visible(row.toSchema, row.toTable, row.toColumns)) };
 });
 
-async function run(user, sourceId, { sql, visual, parameters }, start, end, category = null, custom, rowLimit) {
+async function run(user, sourceId, { sql, visual, parameters }, start, end, category = null, custom, rowLimit, timeoutMs) {
   if (start && end && start > end) throw new Error("Start date must be on or before end date.");
   await requireAccess(db, user, "source", sourceId);
   const query = await enforceViewerPolicy(db, user, sourceId, visual);
-  const settings = await sourceSettings(sourceId);
+  const credentials = await sourceSettings(sourceId);
+  const settings = timeoutMs ? { ...credentials, timeoutMs } : credentials;
   if (query) return connectorFor(settings).executeVisual(settings, query, start, end, category, undefined, rowLimit);
   const connector = connectorFor(settings);
   const metricSources = [];
@@ -639,11 +641,12 @@ const crossFilterInput = {
 };
 
 const dashboardDestination = { collectionId: id, dashboardId: dashboardIdField };
-const dashboardFilterSchema = {
-  ...dashboardDestination, start: date, end: date, category: categoryValue,
+const dashboardFilterFields = {
+  start: date, end: date, category: categoryValue,
   relativeRange: { ...enumOf(...relativeRanges), default: "custom" },
   parameterFilters: parameterFilterSchema, crossFilter: crossFilterInput,
 };
+const dashboardFilterSchema = { ...dashboardDestination, ...dashboardFilterFields };
 
 post("/api/dashboard/views/list", dashboardDestination, async req => {
   const { collectionId, dashboardId } = req.body;
@@ -718,7 +721,7 @@ async function runDashboardCard(user, collectionId, card, filters, rowLimit) {
   return run(user, card.sourceId, card, filters.start, filters.end, filters.category, filters.parameterFilters, rowLimit);
 }
 
-async function readDashboard(user, input) {
+async function readDashboard(user, input, { report = false, rowLimit, maxCards } = {}) {
   const { collectionId, dashboardId, crossFilter, fresh } = input;
   await requireDashboard(db, user, collectionId, dashboardId);
   const { rows } = await db.query(`SELECT q.id, q.name, q.sql, q.sql_parameters AS parameters, q.visual_query AS visual,
@@ -726,14 +729,16 @@ async function readDashboard(user, input) {
     q.cross_filter_key AS "crossFilterKey", s.revision, s.metadata_version AS "catalogVersion",
     (s.settings->>'restricted' = 'true' OR EXISTS (SELECT 1 FROM private_upload_cards p WHERE p.question_id = q.id)) AS restricted
     FROM questions q JOIN sources s ON s.id = q.source_id WHERE ${dashboardScope} AND q.dashboard_id IS NOT DISTINCT FROM $4::integer
-    ORDER BY COALESCE(q.card_position, q.id), q.id`,
-    [collectionId, user.role === "admin", user.id, dashboardId]);
+    ORDER BY COALESCE(q.card_position, q.id), q.id LIMIT $5`,
+    [collectionId, user.role === "admin", user.id, dashboardId, maxCards ?? null]);
   const filtersFor = await dashboardFilters(input, rows.find(row => row.id === crossFilter?.questionId));
   const cards = [];
+  let reportBytes = 0;
   for (const { id, name, sql, visual, parameters, sourceId, x, y, chartType, chartOptions, width, height, tabId, crossFilterKey, revision, catalogVersion, restricted } of rows) {
     const customFilters = parameters.filter(parameter => parameter.binding === "custom")
       .map(parameter => ({ key: parameterFilterKey(parameter), name: parameter.name, type: parameter.type }));
     const card = { id, name, x, y, chartType, chartOptions, width, height, tabId,
+      ...(report ? { sourceId } : {}),
       ...(crossFilterKey ? { crossFilterKey } : {}),
       ...(customFilters.length ? { customFilters } : {}) };
     try {
@@ -743,7 +748,7 @@ async function readDashboard(user, input) {
       const query = async () => {
         let result;
         try {
-          result = await runDashboardCard(user, collectionId, { id, sourceId, sql, visual, parameters }, filters);
+          result = await runDashboardCard(user, collectionId, { id, sourceId, sql, visual, parameters }, filters, rowLimit);
         } catch (error) {
           if (!user.dashboardShare && error.statusCode !== 403) await recordQuestionHealth(db, id, new Date(), error);
           throw error;
@@ -753,14 +758,19 @@ async function readDashboard(user, input) {
       };
       // Model permissions must be checked on every run, including models introduced by SQL snippets.
       const hasReferences = mayReferenceModel(sql) || /\{\{\s*snippet\s*:/.test(sql ?? "");
-      const cached = user.role === "viewer" || restricted || hasReferences ? { result: await query() } : await readCachedQuery(key, query, { fresh });
+      const cached = report || user.role === "viewer" || restricted || hasReferences ? { result: await query() } : await readCachedQuery(key, query, { fresh });
       const { drillKeys, ...result } = cached.result;
+      if (report) {
+        reportBytes += Buffer.byteLength(JSON.stringify(result));
+        if (reportBytes > 20 * 1024 * 1024) throw problem(422, "Scheduled report results exceed 20 MiB.");
+      }
       const drill = drillKeys && user.role !== "viewer" ? {
         start: filters.start, end: filters.end, category: filters.category,
         keys: drillKeys, previousStage: Boolean(visual.stages?.length),
       } : undefined;
       cards.push({ ...card, result, drill, ...(cached.hit ? { cachedAt: new Date(cached.at).toISOString() } : {}) });
     } catch (error) {
+      if (report && reportBytes > 20 * 1024 * 1024) throw error;
       if (error.statusCode === 403 || user.dashboardShare) continue;
       cards.push({ ...card, error: user.role === "viewer" ? "This chart could not be loaded." : responseMessage(error) });
     }
@@ -811,7 +821,18 @@ post("/api/dashboard/drill", {
 
 await db.query(await readFile(new URL("./migrations/application-logs.sql", import.meta.url), "utf8"));
 registerApplicationLogs(app, db);
-registerEmailSchedules(app, db, post, run);
+await db.query(await readFile(new URL("./migrations/reporting-and-query-runs.sql", import.meta.url), "utf8"));
+registerEmailSchedules(app, db, post, run, { readDashboard, requireDashboard, reportFilterFields: dashboardFilterFields, dashboardIdField });
+registerBackgroundQueries(app, db, post, {
+  inputSchema: sqlPreview,
+  check: async (user, input) => {
+    await requireAccess(db, user, "source", input.sourceId);
+    const settings = await sourceSettings(input.sourceId);
+    const sql = await expandSql(user, input.sourceId, input.sql, settings.engine);
+    prepareSqlParameters(sql, input.parameters, { start: input.start, end: input.end }, settings.engine);
+  },
+  run: (user, input) => run(user, input.sourceId, input, input.start, input.end, null, undefined, 1000, 90000),
+});
 registerJobs(app, db);
 registerTransforms(app, db, post, run);
 registerDependencyDiagnostics(app, db);

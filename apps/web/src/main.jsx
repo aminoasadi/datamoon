@@ -1,3 +1,4 @@
+import { BackgroundQueries } from "./background-queries";
 import { DashboardSharing, SharedDashboard } from "./dashboard-sharing";
 import { WorkspaceTimeZone } from "./workspace-time";
 import { useWorkspaceLanguage, WorkspaceLanguageProvider } from "./workspace-language";
@@ -942,15 +943,27 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
               <SqlParameters value={parameters} busy={busy} onInsert={insertSqlReference}
                 onChange={value => { setParameters(value); setPreview(null); }} />
             </details>
-            <Button className="self-start" leadingIcon={Play} onClick={runQuery} disabled={busy || !sourceId || !sql.trim()}>{t(busy ? "Working…" : "Run query")}</Button>
+            <div className="flex flex-wrap items-start gap-2">
+              <Button leadingIcon={Play} onClick={runQuery} disabled={busy || !sourceId || !sql.trim()}>{t(busy ? "Working…" : "Run query")}</Button>
+              <BackgroundQueries request={request} disabled={busy}
+                input={{ sourceId: Number(sourceId), sql, parameters, start: null, end: null }}
+                onResult={(input, result, backgroundQueryId) => {
+                  setSourceId(String(input.sourceId));
+                  changeSql(input.sql);
+                  setParameters(input.parameters);
+                  setX(result.columns[0] ?? "");
+                  setY(result.columns[1] ?? result.columns[0] ?? "");
+                  setPreview({ ...result, exportQuery: input, backgroundQueryId });
+                }} />
+            </div>
             {preview && <section className="flex flex-col gap-4" aria-label={t("Query preview")}>
               <ChartPicker value={chartType} onChange={setChartType} disabled={busy} />
               <ChartSettings type={chartType} columns={preview.columns} x={x} y={y} setX={setX} setY={setY}
                 settings={settings} setSettings={setSettings} disabled={busy} />
               <Chart result={preview} x={x} y={y} name="Chart preview" type={chartType} options={chartOptions} />
               <p className="text-caption-1-regular text-text-secondary">{preview.rows.length} rows{preview.truncated ? " shown (result truncated)" : ""}</p>
-              <ExportActions label={t("Export query result")} endpoint="preview/export"
-                payload={{ ...preview.exportQuery, name: questionName }} disabled={busy} />
+              <ExportActions label={t("Export query result")} endpoint={preview.backgroundQueryId ? "background-queries/export" : "preview/export"}
+                payload={{ ...(preview.backgroundQueryId ? { jobId: preview.backgroundQueryId } : preview.exportQuery), name: questionName }} disabled={busy} />
               <Input label={t("Question name")} value={questionName} onChange={setQuestionName} />
               <div className="flex flex-wrap gap-2">
                 {[true, false].map(add => <Button key={String(add)} variant={add ? "primary" : "secondary"}
@@ -1013,9 +1026,10 @@ function App({ user, onSignOut, oidcEnabled, mode, initialSource, onSwitchMode, 
             onClick={() => setShowDashboardSharing(true)}>{t("Dashboard access and sharing")}</Button>}
           {showDashboardSharing && admin && <DashboardSharing collectionId={activeCollection.id} dashboardId={dashboardId}
             request={request} sources={workspace.sources} onClose={() => setShowDashboardSharing(false)} />}
-          {!dashboardId && !simple && workspace.emailSchedulesEnabled && <Button variant="secondary" size="small" className="self-start"
-            onClick={() => setShowEmailSchedules(true)}>{t("Email and alerts")}</Button>}
-          {showEmailSchedules && <EmailSchedules collectionId={activeCollection.id} questions={collectionQuestions.filter(question => !question.dashboardId)}
+          {!simple && workspace.emailSchedulesEnabled && !activeCollection.privateUpload && <Button variant="secondary" size="small" className="self-start"
+            onClick={() => setShowEmailSchedules(true)}>{t("Scheduled reports")}</Button>}
+          {showEmailSchedules && <EmailSchedules collectionId={activeCollection.id} dashboardId={dashboardId} appliedFilters={appliedDashboardFilters}
+            questions={collectionQuestions.filter(question => !question.dashboardId)}
             request={request} onClose={() => setShowEmailSchedules(false)} />}
           <Dashboard key={`${activeCollection.id}:${dashboardId}:${dashboardVersion}`} initialTab={dashboardStartTab} author={author && !simple && !activeCollection.privateUpload} collectionId={activeCollection.id} dashboardId={dashboardId} sources={workspace.sources}
               cards={cards} setCards={setCards} request={request} perform={perform} busy={busy || dashboardLoading}
