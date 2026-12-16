@@ -1,4 +1,5 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { allowed, problem, requireRole, requireShareableCollections } from "./access.mjs";
 
 const uuid = { type: "string", pattern: "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$" };
@@ -64,7 +65,8 @@ export function registerDashboardSharing(app, db, post, { key, id, dashboardIdFi
       const share = await activeShare(req.params.shareId);
       reply.header("Content-Security-Policy", `frame-ancestors ${share?.frameOrigin ?? "'none'"}`)
         .header("Referrer-Policy", "no-referrer").header("Cache-Control", "no-store");
-      return reply.sendFile("index.html");
+      return reply.type("text/html; charset=utf-8")
+        .send(await readFile(new URL("../web/dist/index.html", import.meta.url)));
     });
 
   post("/api/shared-dashboard", { shareId: uuid, signature: { type: "string", pattern: "^[A-Za-z0-9_-]{43}$" } }, async req => {

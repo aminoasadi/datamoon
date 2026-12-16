@@ -15,7 +15,6 @@ import chartTypes from "../../packages/chart-types.json" with { type: "json" };
 import { simpleChartCategoryTypes, simpleChartNumericTypes } from "../../packages/simple-chart-fields.mjs";
 import Fastify from "fastify";
 import { registerApplicationLogs } from "./application-logs.mjs";
-import serveStatic from "@fastify/static";
 import pg from "pg";
 import { fileURLToPath } from "node:url";
 import { initializeSchema } from "./schema.mjs";
@@ -825,13 +824,11 @@ app.setErrorHandler((error, req, reply) => {
   reply.code(status).send({ message: status >= 500 ? "DataMoon could not complete the request." : responseMessage(error) });
 });
 
-await app.register(serveStatic, {
-  root: fileURLToPath(new URL("../web/dist/", import.meta.url)),
-  serve: !serverless,
-});
 if (serverless) {
   await app.ready();
 } else {
+  const { default: serveStatic } = await import("@fastify/static");
+  await app.register(serveStatic, { root: fileURLToPath(new URL("../web/dist/", import.meta.url)) });
   await app.listen({ port, host: process.env.HOST ?? "127.0.0.1" });
   console.log(`DataMoon is running at http://127.0.0.1:${port}`);
 }
