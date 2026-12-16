@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import { parse } from "csv-parse/sync";
 import pg from "pg";
 import { problem, requireRole } from "./access.mjs";
+import { hostedUploadsEnabled, hostedUploadStorage } from "./hosted-upload-storage.mjs";
 
 export const maxCsvBytes = 5 * 1024 * 1024;
 const maxRows = 50000;
 const maxColumns = 100;
-export const csvWriterUrl = process.env.DATAMOON_CSV_WRITER_URL;
-export const csvReaderUrl = process.env.DATAMOON_CSV_READER_URL;
+const hosted = hostedUploadsEnabled ? hostedUploadStorage() : null;
+export const csvWriterUrl = process.env.DATAMOON_CSV_WRITER_URL || hosted?.writer.href;
+export const csvReaderUrl = process.env.DATAMOON_CSV_READER_URL || hosted?.reader.href;
 export const csvEnabled = Boolean(csvWriterUrl && csvReaderUrl);
 const identifier = name => '"' + name.replaceAll('"', '""') + '"';
 
