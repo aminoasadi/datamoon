@@ -6,7 +6,7 @@
   "outputDirectory": "apps/web/dist",
   "functions": {
     "api/*.mjs": {
-      "includeFiles": ["apps/api/migrations/*.sql", "apps/web/dist/index.html"],
+      "includeFiles": "{apps/api/migrations/*.sql,apps/web/dist/index.html}",
       "maxDuration": 120
     }
   },
