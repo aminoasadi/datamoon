@@ -100,6 +100,14 @@ export function registerBackgroundQueries(app, db, post, { inputSchema, check, r
     return true;
   }
 
+  if (app.scheduledWorkers) {
+    app.scheduledWorkers.push(async () => {
+      await tick();
+      await db.query("DELETE FROM background_queries WHERE finished_at < now() - interval '24 hours'");
+    });
+    return;
+  }
+
   let timer, cleanup, running;
   let closed = false;
   function schedule(delay) {

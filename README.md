@@ -26,6 +26,16 @@ docker compose up --build -d
 
 Open [DataMoon](http://127.0.0.1:4173). The Compose stack includes separate databases for the workspace and synthetic orders. Compose publishes the web port on loopback. Create the first administrator in the setup screen before sharing the workspace.
 
+## Deploy on Vercel
+
+Import the repository root as a Vite project. The Vercel configuration builds the website and routes the existing Fastify API through a Node.js function. Connect an empty PostgreSQL database to the Production environment. DataMoon accepts `APP_DATABASE_URL` or the database integration's `DATABASE_URL` and initializes the schema on the first API request.
+
+Set `DATAMOON_KEY`, `DATAMOON_SETUP_TOKEN`, and `CRON_SECRET` to separate random values from `openssl rand -hex 32`. Keep the encryption key with your workspace database backup. Enter the setup token on the first administrator form. The token can be removed after setup. Vercel's production domain is used by default. Set `DATAMOON_PUBLIC_ORIGIN` to your chosen HTTPS origin when using a different domain.
+
+For file uploads and SQL transforms, create a separate PostgreSQL database with a writer and a read-only login. Use `db/csv-init.sql` as the privilege template, with unique passwords, and set `DATAMOON_CSV_WRITER_URL` and `DATAMOON_CSV_READER_URL`. Configure SMTP, Slack, and sign-in integrations with the environment variables in their respective sections. The local Compose demo databases are separate from the Vercel deployment.
+
+Authenticated API traffic can trigger due jobs. Vercel Hobby also runs the scheduled job endpoint once daily, so time-sensitive jobs in an idle workspace require a more frequent scheduler. Vercel Functions enforce their own request and response size limits.
+
 ## Share a dashboard
 
 1. Create your administrator account on the first-run screen. Existing saved questions and dashboard cards appear in the **General** collection.

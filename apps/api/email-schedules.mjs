@@ -223,6 +223,10 @@ export function registerEmailSchedules(app, db, post, run, { readDashboard, requ
   }
 
   if (!emailSchedulesEnabled) return;
+  if (app.scheduledWorkers) {
+    app.scheduledWorkers.push(tick);
+    return;
+  }
   let timer;
   let running;
   let closed = false;

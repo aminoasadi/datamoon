@@ -230,6 +230,8 @@ export const persianCopy = {
   "Sign in to DataMoon": "ورود به DataMoon",
   "Set up DataMoon": "راه‌اندازی DataMoon",
   "Create the first workspace administrator.": "حساب نخستین مدیر فضای کاری را بسازید.",
+  "Workspace setup code": "کد راه‌اندازی فضای کاری",
+  "Enter the workspace setup code.": "کد راه‌اندازی فضای کاری را وارد کنید.",
   "Use the account provided by your workspace administrator.": "با حسابی وارد شوید که مدیر فضای کاری در اختیارتان گذاشته است.",
   "Sign in": "ورود",
   "Signing in…": "در حال ورود…",

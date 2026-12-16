@@ -168,7 +168,7 @@ function SessionGate() {
     return <AcceptInvitation token={invitation} request={request} signedIn={Boolean(session.user)}
       onExit={exitInvitation} onAccepted={user => { exitInvitation(); setSession(current => ({ ...current, user, needsSetup: false })); }} />;
   }
-  if (!session.user) return <SignIn request={request} needsSetup={session.needsSetup} oidcEnabled={session.oidcEnabled}
+  if (!session.user) return <SignIn request={request} needsSetup={session.needsSetup} setupTokenRequired={session.setupTokenRequired} oidcEnabled={session.oidcEnabled}
     onSignedIn={user => setSession(current => ({ ...current, user, needsSetup: false }))} />;
   return <WorkspaceMode key={session.user.id} user={session.user} oidcEnabled={session.oidcEnabled}
     onProfileChange={name => setSession(current => ({ ...current, user: { ...current.user, name } }))}

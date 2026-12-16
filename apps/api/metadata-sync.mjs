@@ -70,6 +70,11 @@ export function registerMetadataSync(app, db, credentials) {
     });
   }
 
+  if (app.scheduledWorkers) {
+    app.scheduledWorkers.push(() => sync());
+    return sync;
+  }
+
   let stopped = false;
   let timer;
   let pending;

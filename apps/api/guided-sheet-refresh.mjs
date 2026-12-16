@@ -101,6 +101,11 @@ export function registerGuidedSheetRefresh(app, db, loadPrivate) {
       return true;
     });
   }
+  if (app.scheduledWorkers) {
+    app.scheduledWorkers.push(tick);
+    return;
+  }
+
   let timer;
   let running;
   let closed = false;

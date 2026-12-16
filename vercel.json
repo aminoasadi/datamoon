@@ -1,0 +1,25 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "regions": ["fra1"],
+  "buildCommand": "npm run build",
+  "outputDirectory": "apps/web/dist",
+  "functions": {
+    "api/*.mjs": {
+      "includeFiles": ["apps/api/migrations/*.sql", "apps/web/dist/index.html"],
+      "maxDuration": 120
+    }
+  },
+  "headers": [
+    { "source": "/", "headers": [
+      { "key": "Content-Security-Policy", "value": "frame-ancestors 'none'" }
+    ] }
+  ],
+  "rewrites": [
+    { "source": "/healthz", "destination": "/api/healthz" },
+    { "source": "/shared/:shareId", "destination": "/api/shared/:shareId" }
+  ],
+  "crons": [
+    { "path": "/api/internal/vercel-cron", "schedule": "0 6 * * *" }
+  ]
+}

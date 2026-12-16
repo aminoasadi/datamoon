@@ -18,7 +18,8 @@ import { registerApplicationLogs } from "./application-logs.mjs";
 import serveStatic from "@fastify/static";
 import pg from "pg";
 import { fileURLToPath } from "node:url";
-import { readFile } from "node:fs/promises";
+import { initializeSchema } from "./schema.mjs";
+import { registerScheduledWork } from "./scheduled-work.mjs";
 import { registerAccess, requireAccess, requireRole, problem, transaction, collectionAccess } from "./access.mjs";
 import { parameterFilterKey, parameterFilterSchema, parameterSchema, prepareSqlParameters } from "./sql-parameters.mjs";
 import { registerSnippets } from "./snippets.mjs";
@@ -40,17 +41,23 @@ import { csvEnabled, registerCsvUploads } from "./csv-uploads.mjs";
 import { registerSources } from "./sources.mjs";
 import { connectorFor } from "./connectors.mjs";
 
+const serverless = process.env.VERCEL === "1";
 const key = Buffer.from(process.env.DATAMOON_KEY ?? "", "hex");
-if (key.length !== 32 || !process.env.APP_DATABASE_URL) {
+const databaseUrl = process.env.APP_DATABASE_URL || (serverless ? process.env.DATABASE_URL : undefined);
+if (key.length !== 32 || !databaseUrl) {
   throw new Error("Configure DATAMOON_KEY and APP_DATABASE_URL before starting DataMoon.");
 }
-const db = new pg.Pool({ connectionString: process.env.APP_DATABASE_URL });
+const db = new pg.Pool({ connectionString: databaseUrl, ...(serverless && { max: 6, connectionTimeoutMillis: 10000, idleTimeoutMillis: 5000 }) });
 const app = Fastify({ bodyLimit: 65536, logger: false, requestIdHeader: false, genReqId: () => randomUUID() });
 const port = Number(process.env.PORT ?? 4173);
 const localPort = Number(process.env.DATAMOON_LOCAL_PORT ?? port);
 const localHosts = new Set(["127.0.0.1", "localhost", "[::1]"].map(host => `${host}:${localPort}`));
 
-const publicOrigin = process.env.DATAMOON_PUBLIC_ORIGIN;
+const deploymentHost = process.env.VERCEL_ENV === "production"
+  ? process.env.VERCEL_PROJECT_PRODUCTION_URL
+  : process.env.VERCEL_URL;
+const publicOrigin = process.env.DATAMOON_PUBLIC_ORIGIN || (serverless && deploymentHost ? `https://${deploymentHost}` : undefined);
+if (serverless && !publicOrigin) throw new Error("Configure the HTTPS DataMoon origin.");
 const publicUrl = publicOrigin ? new URL(publicOrigin) : null;
 if (publicUrl && (publicUrl.protocol !== "https:" || publicUrl.origin !== publicOrigin)) {
   throw new Error("DATAMOON_PUBLIC_ORIGIN must be an HTTPS origin without a path or trailing slash.");
@@ -80,62 +87,7 @@ app.addHook("onSend", async (req, reply, payload) => {
   return payload;
 });
 app.addHook("onClose", () => db.end());
-
-await db.query(`
-  CREATE TABLE IF NOT EXISTS sources (
-    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name text NOT NULL,
-    settings jsonb NOT NULL
-  );
-  ALTER TABLE sources ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 1;
-  CREATE TABLE IF NOT EXISTS questions (
-    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    source_id integer NOT NULL REFERENCES sources(id),
-    name text NOT NULL,
-    sql text NOT NULL,
-    x text NOT NULL,
-    y text NOT NULL,
-    on_dashboard boolean NOT NULL DEFAULT false
-  );
-  ALTER TABLE questions ADD COLUMN IF NOT EXISTS visual_query jsonb;
-  ALTER TABLE questions ALTER COLUMN sql DROP NOT NULL;
-  ALTER TABLE questions ADD COLUMN IF NOT EXISTS chart_type text NOT NULL DEFAULT 'bar';
-  ALTER TABLE questions ADD COLUMN IF NOT EXISTS chart_options jsonb NOT NULL DEFAULT '{}';
-`);
-
-await db.query(await readFile(new URL("./migrations/access.sql", import.meta.url), "utf8"));
-await db.query(await readFile(new URL("./migrations/groups.sql", import.meta.url), "utf8"));
-await db.query(await readFile(new URL("./migrations/session-management.sql", import.meta.url), "utf8"));
-await db.query(await readFile(new URL("./migrations/invitation-email.sql", import.meta.url), "utf8"));
-
-await db.query(await readFile(new URL("./migrations/dashboard-layout.sql", import.meta.url), "utf8"));
-
-await db.query(await readFile(new URL("./migrations/sql-snippets.sql", import.meta.url), "utf8"));
-
-await db.query(await readFile(new URL("./migrations/sql-parameters.sql", import.meta.url), "utf8"));
-
-await db.query(await readFile(new URL("./migrations/dashboard-tabs.sql", import.meta.url), "utf8"));
-
-await db.query(await readFile(new URL("./migrations/linked-filters.sql", import.meta.url), "utf8"));
-await db.query(await readFile(new URL("./migrations/independent-dashboards.sql", import.meta.url), "utf8"));
-await db.query(await readFile(new URL("./migrations/dashboard-sharing.sql", import.meta.url), "utf8"));
-
-await db.query(await readFile(new URL("./migrations/cross-filter.sql", import.meta.url), "utf8"));
-
-await db.query(await readFile(new URL("./migrations/metadata-sync.sql", import.meta.url), "utf8"));
-
-await db.query(await readFile(new URL("./migrations/csv-uploads.sql", import.meta.url), "utf8"));
-
-await db.query(await readFile(new URL("./migrations/email-schedules.sql", import.meta.url), "utf8"));
-
-await db.query(await readFile(new URL("./migrations/job-runs.sql", import.meta.url), "utf8"));
-
-await db.query(await readFile(new URL("./migrations/models.sql", import.meta.url), "utf8"));
-await db.query(await readFile(new URL("./migrations/metric-versions.sql", import.meta.url), "utf8"));
-
-await db.query(await readFile(new URL("./migrations/openrouter.sql", import.meta.url), "utf8"));
-await db.query(await readFile(new URL("./migrations/question-health.sql", import.meta.url), "utf8"));
-await db.query(await readFile(new URL("./migrations/transforms.sql", import.meta.url), "utf8"));
+if (serverless) registerScheduledWork(app);
 
 function post(path, properties, handler) {
   app.post(path, { schema: { body: {
@@ -146,8 +98,12 @@ function post(path, properties, handler) {
 const string = (maxLength = 200) => ({ type: "string", minLength: 1, maxLength });
 const id = { type: "integer", minimum: 1, maximum: 2147483647 };
 const dashboardIdField = { ...id, nullable: true, default: null };
-await db.query(await readFile(new URL("./migrations/profile-settings.sql", import.meta.url), "utf8"));
-await registerAccess(app, db, post, { secure: Boolean(publicUrl), origin: publicOrigin, localOrigin: `http://127.0.0.1:${localPort}` });
+
+await initializeSchema(db);
+await registerAccess(app, db, post, {
+  secure: Boolean(publicUrl), origin: publicOrigin, localOrigin: `http://127.0.0.1:${localPort}`,
+  setupToken: process.env.DATAMOON_SETUP_TOKEN || undefined,
+});
 const date = { anyOf: [{ type: "null" }, { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" }] };
 
 const enumOf = (...values) => ({ type: "string", enum: values });
@@ -819,9 +775,8 @@ post("/api/dashboard/drill", {
   return connectorFor(settings).executeVisual(settings, question.visual, start, end, category, key);
 });
 
-await db.query(await readFile(new URL("./migrations/application-logs.sql", import.meta.url), "utf8"));
 registerApplicationLogs(app, db);
-await db.query(await readFile(new URL("./migrations/reporting-and-query-runs.sql", import.meta.url), "utf8"));
+
 registerEmailSchedules(app, db, post, run, { readDashboard, requireDashboard, reportFilterFields: dashboardFilterFields, dashboardIdField });
 registerBackgroundQueries(app, db, post, {
   inputSchema: sqlPreview,
@@ -836,12 +791,10 @@ registerBackgroundQueries(app, db, post, {
 registerJobs(app, db);
 registerTransforms(app, db, post, run);
 registerDependencyDiagnostics(app, db);
-await db.query(await readFile(new URL("./migrations/glossary.sql", import.meta.url), "utf8"));
+
 registerGlossary(app, db, post);
 registerCollectionSnapshot(app, db);
-await db.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS workspace_mode text CHECK (workspace_mode IN ('simple', 'advanced'))");
-await db.query(await readFile(new URL("./migrations/guided-sheet-refresh.sql", import.meta.url), "utf8"));
-await db.query(await readFile(new URL("./migrations/guided-file-replacement.sql", import.meta.url), "utf8"));
+
 registerGuidedAnalysis(app, db, post, { sourceSettings, run });
 
 registerGoogleSheets(app);
@@ -872,6 +825,15 @@ app.setErrorHandler((error, req, reply) => {
   reply.code(status).send({ message: status >= 500 ? "DataMoon could not complete the request." : responseMessage(error) });
 });
 
-await app.register(serveStatic, { root: fileURLToPath(new URL("../web/dist/", import.meta.url)) });
-await app.listen({ port, host: process.env.HOST ?? "127.0.0.1" });
-console.log(`DataMoon is running at http://127.0.0.1:${port}`);
+await app.register(serveStatic, {
+  root: fileURLToPath(new URL("../web/dist/", import.meta.url)),
+  serve: !serverless,
+});
+if (serverless) {
+  await app.ready();
+} else {
+  await app.listen({ port, host: process.env.HOST ?? "127.0.0.1" });
+  console.log(`DataMoon is running at http://127.0.0.1:${port}`);
+}
+
+export default app;

@@ -109,9 +109,15 @@ async function addUser(client, { name, email, role }, passwordHash) {
   return rows[0];
 }
 
-export async function registerAccess(app, db, post, { secure, origin, localOrigin }) {
+export async function registerAccess(app, db, post, { secure, origin, localOrigin, setupToken }) {
+  if (setupToken && !/^[a-f0-9]{64}$/.test(setupToken)) {
+    throw new Error("DATAMOON_SETUP_TOKEN must be 32 random bytes in lowercase hex.");
+  }
+  const setupTokenDigest = setupToken ? Buffer.from(digest(setupToken), "hex") : null;
   const { rows: [{ configured }] } = await db.query("SELECT EXISTS (SELECT 1 FROM users) AS configured");
-  if (origin && !configured) throw new Error("Create the first administrator locally before enabling DATAMOON_PUBLIC_ORIGIN.");
+  if (origin && !configured && !setupTokenDigest) {
+    throw new Error("Create the first administrator locally or configure DATAMOON_SETUP_TOKEN.");
+  }
 
   async function signIn(reply, user, method = "local", client = db) {
     const token = randomBytes(32).toString("hex");
@@ -143,7 +149,8 @@ export async function registerAccess(app, db, post, { secure, origin, localOrigi
 
   app.get("/api/session", async req => {
     const { rows: [{ configured }] } = await db.query("SELECT EXISTS (SELECT 1 FROM users) AS configured");
-    return { user: req.user, needsSetup: !configured, oidcEnabled };
+    return { user: req.user, needsSetup: !configured, oidcEnabled,
+      ...(!configured && origin && setupTokenDigest ? { setupTokenRequired: true } : {}) };
   });
 
   // Global concurrency bound protects the event loop and memory from password work.
@@ -233,15 +240,20 @@ export async function registerAccess(app, db, post, { secure, origin, localOrigi
     authenticate, signIn,
   });
 
-  post("/api/setup", { name: nameSchema, email: emailSchema, password: passwordSchema }, async (req, reply) => {
-    if (origin) throw problem(403, "Initial setup is available only in local mode.");
-    const user = await authenticate(() => transaction(db, async client => {
+  post("/api/setup", {
+    name: nameSchema, email: emailSchema, password: passwordSchema,
+    setupToken: { type: "string", maxLength: 64, default: "" },
+  }, async (req, reply) => {
+    if (origin && (!setupTokenDigest || !timingSafeEqual(Buffer.from(digest(req.body.setupToken), "hex"), setupTokenDigest))) {
+      throw problem(403, "Enter the workspace setup code.");
+    }
+    return authenticate(() => transaction(db, async client => {
       await client.query("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE");
       const existing = await client.query("SELECT 1 FROM users LIMIT 1");
       if (existing.rowCount) throw problem(409, "The workspace is already configured.");
-      return addUser(client, { ...req.body, role: "admin" }, await hashPassword(req.body.password));
+      const user = await addUser(client, { ...req.body, role: "admin" }, await hashPassword(req.body.password));
+      return signIn(reply, user, "local", client);
     }));
-    return signIn(reply, user);
   });
 
   post("/api/login", { email: emailSchema, password: { type: "string", minLength: 1, maxLength: 256 } }, async (req, reply) => {

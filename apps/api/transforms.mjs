@@ -192,6 +192,11 @@ export function registerTransforms(app, db, post, run) {
     });
   }
 
+  if (app.scheduledWorkers) {
+    app.scheduledWorkers.push(tick);
+    return;
+  }
+
   let timer;
   let running;
   let closed = false;

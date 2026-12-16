@@ -9,7 +9,7 @@ import { Choice } from "./choice";
 
 const roleOptions = [["viewer", "Viewer"], ["author", "Author"], ["admin", "Admin"]];
 
-export function SignIn({ request, needsSetup, onSignedIn, oidcEnabled }) {
+export function SignIn({ request, needsSetup, setupTokenRequired, onSignedIn, oidcEnabled }) {
   const { t, errorText } = useWorkspaceLanguage();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(() => new URLSearchParams(location.search).get("sso") === "failed"
@@ -22,6 +22,7 @@ export function SignIn({ request, needsSetup, onSignedIn, oidcEnabled }) {
     try {
       const credentials = { email: String(data.get("email")).trim(), password: data.get("password") };
       if (needsSetup) credentials.name = data.get("name");
+      if (setupTokenRequired) credentials.setupToken = String(data.get("setupToken")).trim();
       const { user } = await request(needsSetup ? "setup" : "login", credentials);
       onSignedIn(user);
     } catch (error) {
@@ -39,6 +40,8 @@ export function SignIn({ request, needsSetup, onSignedIn, oidcEnabled }) {
       title={t(needsSetup ? "Set up DataMoon" : "Sign in to DataMoon")}
       description={t(needsSetup ? "Create the first workspace administrator." : "Use the account provided by your workspace administrator.")}
       passwordProps={needsSetup ? { minLength: 12, placeholder: "At least 12 characters" } : undefined}
+      beforeSubmit={setupTokenRequired && <Input label={t("Workspace setup code")} name="setupToken"
+        type="password" autoComplete="off" maxLength={64} isRequired />}
       submitting={busy} showAccountLinks={false}
       status={error && <p role="alert" className="mt-3 text-body-regular text-text-error-primary">{errorText(error)}</p>}
       onSubmit={submit} />
